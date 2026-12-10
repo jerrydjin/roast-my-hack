@@ -11,6 +11,11 @@ export function lmsrPrices(qs: Map<string, number>, b: number): Map<string, numb
   return out;
 }
 
+/** The AI's odds for the current field: prices at everyone's opening q, before any trades. */
+export function aiPrices(hacks: Hack[], b: number) {
+  return lmsrPrices(new Map(hacks.map((h) => [h.id, Number(h.opening_q ?? 0)])), b);
+}
+
 export function currentPrices(hacks: Hack[], b: number) {
   return lmsrPrices(new Map(hacks.map((h) => [h.id, Number(h.q)])), b);
 }
@@ -34,13 +39,18 @@ export function previewBuy(hacks: Hack[], id: string, spend: number, b: number) 
 }
 
 /**
- * Replays hack launches (each enters at q = 0) and trades in time order to
+ * Replays hack launches (each enters at its AI opening q) and trades in time order to
  * rebuild price history. Returns time-stamped points per hack.
  */
 export function priceHistory(hacks: Hack[], trades: Trade[], b: number) {
   type Ev = { t: number; hack: string; shares: number; launch: boolean };
   const events: Ev[] = [
-    ...hacks.map((h) => ({ t: Date.parse(h.created_at), hack: h.id, shares: 0, launch: true })),
+    ...hacks.map((h) => ({
+      t: Date.parse(h.created_at),
+      hack: h.id,
+      shares: Number(h.opening_q ?? 0),
+      launch: true,
+    })),
     ...trades.map((tr) => ({
       t: Date.parse(tr.created_at),
       hack: tr.hack_id,

@@ -17,7 +17,7 @@ export function Nav({ children }: { children?: ReactNode }) {
   const session = useSession();
   const login = loginOf(session);
   return (
-    <nav className="paper sticky top-0 z-30 border-b border-ink/15">
+    <nav className="paper sticky top-0 z-30 border-b-2 border-ink">
       <div className="mx-auto flex h-16 max-w-7xl items-center gap-4 px-4 sm:px-6">
         <Logo />
         <div className="flex-1" />
@@ -25,10 +25,10 @@ export function Nav({ children }: { children?: ReactNode }) {
         {session === undefined ? null : session ? (
           <div className="flex items-center gap-3">
             <Avatar src={session.user.user_metadata.avatar_url} size={30} />
-            <span className="meta hidden text-ink sm:inline">@{login}</span>
+            <span className="kicker hidden sm:inline">@{login}</span>
             <button
               onClick={() => supabaseBrowser().auth.signOut()}
-              className="meta hover:text-ink"
+              className="kicker text-muted underline-offset-4 hover:text-press hover:underline"
             >
               Sign out
             </button>

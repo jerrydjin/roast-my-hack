@@ -24,6 +24,7 @@ export type Hack = {
   headline: string | null;
   cooked_score: number;
   q: Num;
+  opening_q?: Num; // AI opening odds (set from cooked_score)
   created_at: string;
 };
 

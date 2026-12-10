@@ -1,6 +1,6 @@
 # 🔥 Roast My Hack
 
-Polymarket-style prediction markets for any hackathon. Create a market, and every repo submitted to it gets roasted by an AI senior engineer. The room then trades on who wins, live, with LMSR pricing that runs entirely in Postgres.
+Polymarket-style prediction markets for any hackathon. Create a market, and every repo submitted to it gets roasted by an AI senior engineer, whose cooked score sets that hack's opening odds. The room then trades on whether the critic got it right, live, with LMSR pricing that runs entirely in Postgres.
 
 - `/`: every market, showing its top outcomes, volume and traders. Anyone signed in can create one.
 - `/e/<slug>`: the market page. It has the price chart, outcome rows with % chance and a **Buy ¢** button, a trade panel (amount, avg price, shares, "to win"), a portfolio, activity, top traders, repo submission and emoji reactions.
@@ -65,6 +65,8 @@ To deploy, set the same env vars on your host and add its URL to the OAuth app a
 
 **Market** (`supabase/migrations/0001_init.sql`): each event is its own LMSR market with b = 100.
 
+- **The critic sets the opening odds.** On insert, a trigger sets `opening_q = 0.15 · b · (5 − cooked_score)` and starts `q` there. A 2/10 opens about 2.5× likelier than an 8/10 (71% vs 29% head to head). Every page shows "critic X% · room ±Y", which is how far the crowd has moved from the AI. `reset_market` returns hacks to these opening odds.
+
 - `C(q) = b · ln Σ exp(q_i / b)`, `price_i = exp(q_i / b) / Σ exp(q_j / b)`
 - `buy(hack_id, spend)`:
   - Locks the event, its hacks and the buyer's wallet.
@@ -87,6 +89,7 @@ This runs the migration twice in an in-memory Postgres (PGlite) with a stubbed `
 - event creation and slug rules
 - the per-market cap and per-market repo uniqueness
 - that the LMSR cost equals the spend and the share count matches the closed form
+- that the critic's opening odds come from the cooked score, trades price correctly from them, and reset restores them
 - that prices sum to 1, and that each market's wallets and prices are kept separate
 - that bad trades are rejected and resolution pays only the winners
 - that a closed market blocks trades and new submissions

@@ -63,6 +63,8 @@ create table if not exists public.hacks (
 );
 -- Tabloid headline for the roast (added later; nullable so older rows still work).
 alter table public.hacks add column if not exists headline text;
+-- AI opening odds: where the AI's cooked score put this hack before anyone traded.
+alter table public.hacks add column if not exists opening_q numeric not null default 0;
 
 create index if not exists hacks_event_idx on public.hacks (event_id, submitted_by);
 create index if not exists hacks_repo_url_idx on public.hacks (repo_url);
@@ -106,8 +108,10 @@ create table if not exists public.trades (
 create index if not exists trades_event_idx on public.trades (event_id, created_at);
 
 -- ───────────────────────── Guards ─────────────────────────
--- Per-event submission cap (enforced here, not just in the API), and no new
--- hacks once the market is resolved.
+-- Per-event submission cap (enforced here, not just in the API), no new
+-- hacks once the market is resolved, and the AI sets the opening odds:
+-- each cooked point away from 5 moves q by 0.15·b, so a 2/10 opens
+-- e^0.9 ≈ 2.5× likelier than an 8/10. The room trades from there.
 create or replace function public.enforce_hack_rules()
 returns trigger
 language plpgsql
@@ -126,6 +130,8 @@ begin
     raise exception 'submission limit reached (% per user)', v_event.max_hacks_per_user
       using errcode = 'P0001';
   end if;
+  new.opening_q := v_event.b * 0.15 * (5 - new.cooked_score);
+  new.q := new.opening_q;
   return new;
 end;
 $$;
@@ -338,7 +344,8 @@ begin
 end;
 $$;
 
--- Event creator reopens the market: keeps hacks, wipes trades, refills wallets.
+-- Event creator reopens the market: keeps hacks (back at the AI's opening odds),
+-- wipes trades, refills wallets.
 create or replace function public.reset_market(event_id uuid)
 returns void
 language plpgsql
@@ -358,7 +365,7 @@ begin
   perform 1 from public.hacks h where h.event_id = v_event.id order by h.id for update;
   delete from public.trades t where t.event_id = v_event.id;
   delete from public.positions p where p.event_id = v_event.id;
-  update public.hacks h set q = 0 where h.event_id = v_event.id;
+  update public.hacks h set q = h.opening_q where h.event_id = v_event.id;
   update public.players p set coins = v_event.starting_coins where p.event_id = v_event.id;
   update public.events e set winner_id = null, resolved_at = null where e.id = v_event.id;
 end;

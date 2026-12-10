@@ -25,12 +25,13 @@ body {
   color: var(--ink);
 }
 
-/* Component classes sit in a layer so Tailwind utilities can override them.
-   Restraint rules: one hairline weight, red only for the stamp and falling prices,
-   caps only for the few kickers that need them. */
+/* Component classes sit in a layer so Tailwind utilities can override them. */
 @layer components {
+  /* Faint halftone dots, like cheap newsprint. */
   .paper {
     background-color: var(--paper);
+    background-image: radial-gradient(rgb(0 0 0 / 0.045) 1px, transparent 1px);
+    background-size: 3px 3px;
   }
 
   ::selection {
@@ -42,34 +43,27 @@ body {
   .hed {
     font-family: var(--font-anton);
     text-transform: uppercase;
-    line-height: 0.92;
-    letter-spacing: 0;
+    line-height: 0.9;
+    letter-spacing: -0.005em;
   }
 
-  /* Kicker: the one small all-caps label above a headline. */
+  /* Small caps-ish labels: kicker, bylines, table heads */
   .kicker {
     font-family: var(--font-archivo);
-    font-weight: 700;
-    font-size: 0.7rem;
+    font-weight: 800;
+    font-size: 0.75rem;
     text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: #6b6457;
+    letter-spacing: 0.08em;
   }
 
-  /* Bylines and metadata: quiet sentence case. */
-  .meta {
-    font-family: var(--font-archivo);
-    font-size: 0.85rem;
-    color: #6b6457;
-  }
-
-  /* Drop cap, used once per page on the lead story. */
+  /* Red drop cap on roast copy */
   .dropcap::first-letter {
     font-family: var(--font-anton);
     float: left;
-    font-size: 3.4em;
+    font-size: 3.6em;
     line-height: 0.8;
     padding: 0.08em 0.12em 0 0;
+    color: #e1251b;
   }
 
   /* Rubber stamp: red ink, slightly worn, tilted. */
@@ -77,65 +71,67 @@ body {
     display: inline-flex;
     flex-direction: column;
     align-items: center;
-    border: 0.1em solid #e1251b;
+    border: 0.12em solid #e1251b;
     color: #e1251b;
     font-family: var(--font-anton);
     line-height: 1;
     padding: 0.12em 0.35em 0.18em;
     transform: rotate(-9deg);
     mix-blend-mode: multiply;
-    mask-image: radial-gradient(circle at 30% 40%, #000 55%, rgb(0 0 0 / 0.6) 56%, #000 72%);
+    mask-image: radial-gradient(circle at 30% 40%, #000 55%, rgb(0 0 0 / 0.55) 56%, #000 72%);
   }
   .stamp .stamp-label {
     font-size: 0.28em;
     letter-spacing: 0.14em;
   }
 
-  /* Primary button: solid ink. */
+  /* Ink button: square, black, goes red on hover. */
   .btn-ink {
     background: var(--ink);
     color: var(--paper);
-    font-family: var(--font-archivo);
-    font-weight: 700;
+    font-family: var(--font-anton);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
     transition: background 0.12s;
   }
   .btn-ink:hover:not(:disabled) {
-    background: #3a3531;
+    background: #e1251b;
   }
   .btn-ink:disabled {
-    opacity: 0.35;
+    opacity: 0.4;
   }
-  /* Secondary button: hairline outline. */
   .btn-ghost {
-    border: 1px solid rgb(20 18 16 / 0.25);
-    font-family: var(--font-archivo);
-    font-weight: 600;
-    transition: border-color 0.12s;
+    border: 2px solid var(--ink);
+    font-family: var(--font-anton);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    transition: background 0.12s, color 0.12s;
   }
   .btn-ghost:hover {
-    border-color: var(--ink);
+    background: var(--ink);
+    color: var(--paper);
   }
 
-  /* Form fields: a single underline. */
+  /* Form fields: underline only, like filling in a coupon. */
   .field {
     background: transparent;
     border: 0;
-    border-bottom: 1px solid rgb(20 18 16 / 0.35);
+    border-bottom: 2px solid var(--ink);
     outline: none;
   }
-  .field:focus,
-  .field:focus-within {
-    border-bottom-color: var(--ink);
+  .field:focus {
+    border-bottom-color: #e1251b;
   }
 
-  /* Panel: a faint tint instead of a border. */
-  .panel {
-    background: rgb(20 18 16 / 0.035);
+  /* Box with a thin rule, used for panels. */
+  .box {
+    border: 2px solid var(--ink);
+    background: rgb(255 255 255 / 0.25);
   }
 
-  /* Avatars printed in newsprint grey. */
+  /* Photos printed in newsprint: grey and contrasty. */
   .newsphoto {
-    filter: grayscale(1) contrast(1.1);
+    filter: grayscale(1) contrast(1.25) sepia(0.15);
   }
 }
 

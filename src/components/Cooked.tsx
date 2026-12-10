@@ -34,7 +34,39 @@ export function CookedStamp({
   );
 }
 
-/** Inline version for bylines: just red text. */
+/** Inline version for tables and bylines. */
 export function CookedPill({ score }: { score: number }) {
-  return <span className="whitespace-nowrap font-semibold text-press">{score}/10 cooked</span>;
+  const hot = score >= 7;
+  return (
+    <span
+      className={`kicker inline-block border-2 px-1 leading-tight ${
+        hot ? "border-press bg-press text-white" : "border-press text-press"
+      }`}
+    >
+      {score}/10 cooked
+    </span>
+  );
+}
+
+/**
+ * The critic's opening odds and how far the room has moved from them,
+ * e.g. "critic 29% · room +32". Green when the room backs it more than the critic did.
+ */
+export function CriticDelta({ room, critic, className = "" }: { room: number; critic: number; className?: string }) {
+  const diff = Math.round((room - critic) * 100);
+  return (
+    <span
+      className={`block whitespace-nowrap text-sm tabular-nums text-muted ${className}`}
+      title="Critic's opening odds vs the room"
+    >
+      critic {Math.round(critic * 100)}%
+      {diff !== 0 && (
+        <span className={diff > 0 ? "text-up" : "text-press"}>
+          {" "}
+          · room {diff > 0 ? "+" : "−"}
+          {Math.abs(diff)}
+        </span>
+      )}
+    </span>
+  );
 }

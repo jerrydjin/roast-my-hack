@@ -127,6 +127,35 @@ const reset = await one(
 assert.deepEqual(reset, { t: 0, p: 0, q: 0, c: 100, r: null });
 console.log("ok  reset_market: wipes trades/positions, refills wallets, reopens");
 
+// ── AI opening odds ──
+await as("alice");
+const ev3 = await one(`select * from create_event('Odds Test', 'odds-test')`);
+const mk = (by, score) =>
+  db.query(
+    `insert into hacks (event_id, submitted_by, repo_url, repo_name, roast, cooked_score)
+     values ($1, $2, $3, $3, 'roast', $4) returning id, q::float8, opening_q::float8`,
+    [ev3.id, by, `https://github.com/${by}/odds`, score],
+  ).then((r) => r.rows[0]);
+const fresh = await mk("bob", 2);   // barely cooked
+const cooked = await mk("carol", 8); // well done
+assert.equal(fresh.opening_q, 45);
+assert.equal(cooked.opening_q, -45);
+assert.equal(fresh.q, fresh.opening_q, "q starts at the AI's opening");
+const o = await qs(ev3.id);
+const pFresh = price(o, fresh.id);
+assert.ok(Math.abs(pFresh - Math.exp(0.9) / (1 + Math.exp(0.9))) < 1e-9);
+console.log(`ok  AI opening odds: 2/10 cooked opens ${(pFresh * 100).toFixed(1)}% vs 8/10 at ${((1 - pFresh) * 100).toFixed(1)}%`);
+await as("bob");
+const before3 = await qs(ev3.id);
+await one(`select * from buy($1, 30)`, [cooked.id]);
+const after3 = await qs(ev3.id);
+assert.ok(Math.abs(C(after3) - C(before3) - 30) < 1e-6, "LMSR cost == spend from a non-zero start");
+await as("alice");
+await db.query(`select reset_market($1)`, [ev3.id]);
+const back = (await db.query(`select (q = opening_q) ok from hacks where event_id=$1`, [ev3.id])).rows;
+assert.ok(back.every((r) => r.ok), "reset returns to the AI's opening odds");
+console.log("ok  trades price correctly from the AI opening; reset restores it");
+
 // ── Stability ──
 await as("bob");
 await db.exec(`update players set coins = 1e6 where user_login='bob'`);
