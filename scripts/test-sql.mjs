@@ -1,5 +1,5 @@
 // Runs the migration in an in-memory Postgres (PGlite) with a stub of
-// Supabase's auth schema, then exercises the hack limit and the LMSR buy().
+// Supabase's auth schema, then exercises events, caps, LMSR buy() and resolution.
 // Usage: node scripts/test-sql.mjs
 import { PGlite } from "@electric-sql/pglite";
 import { readFileSync } from "node:fs";
@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 
 const db = new PGlite();
 const B = 100;
+const sql = readFileSync(new URL("../supabase/migrations/0001_init.sql", import.meta.url), "utf8");
 
 await db.exec(`
   create role anon; create role authenticated; create role service_role;
@@ -16,100 +17,124 @@ await db.exec(`
     $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
   create publication supabase_realtime;
 `);
-await db.exec(readFileSync(new URL("../supabase/migrations/0001_init.sql", import.meta.url), "utf8"));
-// Idempotent: running it twice must not fail.
-await db.exec(readFileSync(new URL("../supabase/migrations/0001_init.sql", import.meta.url), "utf8"));
+await db.exec(sql);
+await db.exec(sql); // re-runnable
+console.log("ok  migration applies twice");
 
-const users = {
-  alice: "00000000-0000-0000-0000-00000000000a",
-  bob: "00000000-0000-0000-0000-00000000000b",
-};
-for (const [login, id] of Object.entries(users)) {
+const users = { alice: "a", bob: "b", carol: "c" };
+for (const [login, ch] of Object.entries(users)) {
+  users[login] = `00000000-0000-0000-0000-00000000000${ch}`;
   await db.query(
     `insert into auth.identities values ($1, 'github', jsonb_build_object('user_name', $2::text, 'avatar_url', 'https://x/' || $2))`,
-    [id, login],
+    [users[login], login],
   );
 }
-const as = (login) => db.exec(`select set_config('test.uid', '${users[login] ?? ""}', false)`);
+const as = (login) => db.exec(`select set_config('test.uid', '${login ? users[login] : ""}', false)`);
+const one = async (q, p) => (await db.query(q, p)).rows[0];
 
-const addHack = (by, n) =>
+// ── Events ──
+await as(null);
+await assert.rejects(db.query(`select * from create_event('Nope', 'nope')`), /not signed in/);
+await as("alice");
+const ev = await one(`select * from create_event('Supabase Builder Day', 'builder-day')`);
+const ev2 = await one(`select * from create_event('Other Hack', 'other-hack')`);
+await assert.rejects(db.query(`select * from create_event('Dup', 'builder-day')`), /link is taken/);
+await assert.rejects(db.query(`select * from create_event('Bad', 'Bad Slug!')`), /3-40 chars/);
+assert.equal(ev.created_by, "alice");
+console.log("ok  create_event: creator, unique + valid slug");
+
+const addHack = (event, by, n) =>
   db.query(
-    `insert into hacks (submitted_by, repo_url, repo_name, roast, cooked_score)
-     values ($1, $2, $3, 'roast', 5) returning id`,
-    [by, `https://github.com/${by}/r${n}`, `${by}/r${n}`],
-  );
+    `insert into hacks (event_id, submitted_by, repo_url, repo_name, roast, cooked_score)
+     values ($1, $2, $3, $3, 'roast', 5) returning id`,
+    [event, by, `https://github.com/${by}/r${n}`],
+  ).then((r) => r.rows[0].id);
 
-// ── Phase 1: max 3 submissions per user ──
-const h1 = (await addHack("alice", 1)).rows[0].id;
-const h2 = (await addHack("alice", 2)).rows[0].id;
-await addHack("alice", 3);
-await assert.rejects(addHack("alice", 4), /submission limit/);
-await assert.rejects(addHack("bob", 1).then(() => addHack("bob", 1)), /duplicate key/);
-console.log("ok  hack limit + unique repo_url");
+// ── Per-event cap and uniqueness ──
+const h1 = await addHack(ev.id, "alice", 1);
+const h2 = await addHack(ev.id, "bob", 1);
+await addHack(ev.id, "alice", 2);
+await addHack(ev.id, "alice", 3);
+await assert.rejects(addHack(ev.id, "alice", 4), /submission limit/);
+await addHack(ev2.id, "alice", 1); // same repo, other event: fine
+await assert.rejects(addHack(ev.id, "bob", 1), /duplicate key/);
+console.log("ok  per-event cap (3) + per-event unique repo");
 
-// ── Phase 2: buy() ──
-const prices = async () => {
-  const { rows } = await db.query(`select id, q::float8 as q from hacks`);
-  const z = rows.reduce((s, r) => s + Math.exp(r.q / B), 0);
-  return Object.fromEntries(rows.map((r) => [r.id, Math.exp(r.q / B) / z]));
-};
-const C = (qs) => B * Math.log(qs.reduce((s, q) => s + Math.exp(q / B), 0));
+// ── LMSR buy ──
+const qs = async (event) => (await db.query(`select id, q::float8 as q from hacks where event_id=$1 order by id`, [event])).rows;
+const C = (rows) => B * Math.log(rows.reduce((s, r) => s + Math.exp(r.q / B), 0));
+const price = (rows, id) => Math.exp(rows.find((r) => r.id === id).q / B) / rows.reduce((s, r) => s + Math.exp(r.q / B), 0);
 
 await as(null);
 await assert.rejects(db.query(`select * from buy($1, 10)`, [h1]), /not signed in/);
-
-await as("alice");
-const qBefore = (await db.query(`select q::float8 as q from hacks order by id`)).rows.map((r) => r.q);
-const p0 = (await prices())[h1];
-assert.ok(Math.abs(p0 - 1 / 4) < 1e-9, "4 hacks at q=0 → 25% each");
-
-const r = (await db.query(`select shares::float8, cost::float8, coins::float8, price::float8 from buy($1, 25)`, [h1])).rows[0];
-const qAfter = (await db.query(`select q::float8 as q from hacks order by id`)).rows.map((r) => r.q);
-const paid = C(qAfter) - C(qBefore);
-assert.ok(Math.abs(paid - 25) < 1e-6, `LMSR cost of shares should equal spend, got ${paid}`);
-// Closed form check: x = b ln(1 + S(e^{s/b}-1)/e_i), S=4, e_i=1
+await as("carol");
+const before = await qs(ev.id);
+assert.ok(Math.abs(price(before, h1) - 0.25) < 1e-9);
+const otherBefore = await qs(ev2.id);
+const r = await one(`select shares::float8, cost::float8, coins::float8, price::float8 from buy($1, 25)`, [h1]);
+const after = await qs(ev.id);
+assert.ok(Math.abs(C(after) - C(before) - 25) < 1e-6, "LMSR cost == spend");
 const expected = B * Math.log(1 + 4 * (Math.exp(25 / B) - 1));
-assert.ok(Math.abs(r.shares - expected) < 1e-6, `shares ${r.shares} vs ${expected}`);
-assert.equal(r.cost, 25);
+assert.ok(Math.abs(r.shares - expected) < 1e-6);
 assert.equal(r.coins, 75);
-assert.ok(r.price > p0 && Math.abs(r.price - (await prices())[h1]) < 1e-9);
-console.log(`ok  buy 25 → ${r.shares.toFixed(3)} shares, price ${(p0 * 100).toFixed(1)}% → ${(r.price * 100).toFixed(1)}%`);
+assert.ok(Math.abs(r.price - price(after, h1)) < 1e-9);
+assert.deepEqual(await qs(ev2.id), otherBefore, "other event untouched");
+const wallet2 = await db.query(`select * from players where event_id=$1 and user_login='carol'`, [ev2.id]);
+assert.equal(wallet2.rows.length, 0, "no wallet in other event");
+console.log(`ok  buy 25 → ${r.shares.toFixed(3)} shares, 25.0% → ${(r.price * 100).toFixed(1)}%, other event isolated`);
 
-const sum = Object.values(await prices()).reduce((a, b) => a + b, 0);
-assert.ok(Math.abs(sum - 1) < 1e-9, "prices sum to 1");
-
-await db.query(`select * from buy($1, 10)`, [h1]);
-const pos = (await db.query(`select shares::float8 from positions where user_login='alice' and hack_id=$1`, [h1])).rows[0];
-assert.ok(pos.shares > r.shares, "position accumulates");
-const trades = (await db.query(`select count(*)::int as n from trades`)).rows[0].n;
-assert.equal(trades, 2);
-console.log("ok  positions upsert + trades logged");
-
-await assert.rejects(db.query(`select * from buy($1, 66)`, [h2]), /not enough coins/);
+await one(`select * from join_event($1)`, [ev2.id]);
+const w = await one(`select coins::float8 from players where event_id=$1 and user_login='carol'`, [ev2.id]);
+assert.equal(w.coins, 100, "separate 100-coin wallet per event");
+await assert.rejects(db.query(`select * from buy($1, 76)`, [h2]), /not enough coins/);
 await assert.rejects(db.query(`select * from buy($1, 0)`, [h2]), /spend must be positive/);
 await assert.rejects(db.query(`select * from buy(gen_random_uuid(), 5)`), /hack not found/);
-const coins = (await db.query(`select coins::float8 from players where user_login='alice'`)).rows[0].coins;
-assert.equal(coins, 65, "failed buys don't charge");
-console.log("ok  rejects overspend / zero / unknown hack without charging");
+console.log("ok  per-event wallets; rejects overspend / zero / unknown");
 
-// New hack at q=0 renormalises prices.
+await one(`select * from buy($1, 10)`, [h1]);
 await as("bob");
-const before = (await prices())[h1];
-await addHack("bob", 9);
-const after = (await prices())[h1];
-assert.ok(after < before);
-const bobBuy = (await db.query(`select coins::float8 from buy($1, 50)`, [h2])).rows[0];
-assert.equal(bobBuy.coins, 50, "bob auto-created with 100 coins");
-console.log("ok  new hack renormalises; player auto-created on first buy");
+await one(`select * from buy($1, 40)`, [h2]);
+const all = await qs(ev.id);
+assert.ok(Math.abs(all.reduce((s, row) => s + price(all, row.id), 0) - 1) < 1e-9, "prices sum to 1");
 
-// Big trades stay numerically stable.
-await db.exec(`update players set coins = 1e6 where user_login = 'bob'`);
-const big = (await db.query(`select shares::float8, price::float8 from buy($1, 5000)`, [h2])).rows[0];
+// ── Resolution ──
+await assert.rejects(db.query(`select * from resolve($1)`, [h1]), /only the market creator/);
+const carolPos = await one(`select shares::float8 from positions where user_login='carol' and hack_id=$1`, [h1]);
+const carolCoins = (await one(`select coins::float8 from players where event_id=$1 and user_login='carol'`, [ev.id])).coins;
+const bobCoins = (await one(`select coins::float8 from players where event_id=$1 and user_login='bob'`, [ev.id])).coins;
+await as("alice");
+const res = await one(`select winner, holders, paid::float8 from resolve($1)`, [h1]);
+assert.equal(res.holders, 1);
+assert.ok(Math.abs(res.paid - carolPos.shares) < 1e-9);
+const carolAfter = (await one(`select coins::float8 from players where event_id=$1 and user_login='carol'`, [ev.id])).coins;
+const bobAfter = (await one(`select coins::float8 from players where event_id=$1 and user_login='bob'`, [ev.id])).coins;
+assert.ok(Math.abs(carolAfter - (carolCoins + carolPos.shares)) < 1e-9, "winner paid 1 per share");
+assert.equal(bobAfter, bobCoins, "loser not paid");
+await assert.rejects(db.query(`select * from resolve($1)`, [h2]), /already resolved/);
+await as("bob");
+await assert.rejects(db.query(`select * from buy($1, 1)`, [h2]), /market is closed/);
+await assert.rejects(addHack(ev.id, "bob", 7), /market is closed/);
+console.log(`ok  resolve: creator only, pays ${res.paid.toFixed(2)} to ${res.holders} holder, closes market`);
+
+// ── Reset ──
+await assert.rejects(db.query(`select reset_market($1)`, [ev.id]), /only the market creator/);
+await as("alice");
+await db.query(`select reset_market($1)`, [ev.id]);
+const reset = await one(
+  `select (select count(*) from trades where event_id=$1)::int t, (select count(*) from positions where event_id=$1)::int p,
+          (select sum(q)::float8 from hacks where event_id=$1) q, (select min(coins)::float8 from players where event_id=$1) c,
+          (select resolved_at from events where id=$1) r`, [ev.id]);
+assert.deepEqual(reset, { t: 0, p: 0, q: 0, c: 100, r: null });
+console.log("ok  reset_market: wipes trades/positions, refills wallets, reopens");
+
+// ── Stability ──
+await as("bob");
+await db.exec(`update players set coins = 1e6 where user_login='bob'`);
+const big = await one(`select shares::float8, price::float8 from buy($1, 5000)`, [h2]);
 assert.ok(Number.isFinite(big.shares) && big.price > 0.99 && big.price <= 1);
 console.log(`ok  large spend stable (price ${(big.price * 100).toFixed(3)}%)`);
 
-const pub = (await db.query(`select tablename from pg_publication_tables where pubname='supabase_realtime' order by 1`)).rows.map((r) => r.tablename);
-assert.deepEqual(pub, ["hacks", "players", "positions", "trades"]);
+const pub = (await db.query(`select tablename from pg_publication_tables where pubname='supabase_realtime' order by 1`)).rows.map((x) => x.tablename);
+assert.deepEqual(pub, ["events", "hacks", "players", "positions", "trades"]);
 console.log("ok  realtime publication:", pub.join(", "));
-
 console.log("\nall SQL checks passed");

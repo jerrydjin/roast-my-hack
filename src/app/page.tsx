@@ -1,219 +1,211 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import type { Session } from "@supabase/supabase-js";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { supabaseBrowser } from "@/lib/supabase/client";
-import { RoastCard } from "@/components/RoastCard";
-import { currentPrices, netWorth, pct } from "@/lib/lmsr";
-import { signIn, useMarket, useSession } from "@/lib/useMarket";
-import type { Hack } from "@/lib/types";
+import { useRouter } from "next/navigation";
+import { Nav } from "@/components/Nav";
+import { Avatar } from "@/components/Avatar";
+import { shortName } from "@/components/Cooked";
+import { marketPrices, pct, coins } from "@/lib/lmsr";
+import { createEvent, signIn, useEvents, useSession, type EventSummary } from "@/lib/useMarket";
 
-const MAX = 3;
+const slugify = (s: string) =>
+  s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
 
 export default function Home() {
-  // Supabase is only touched in effects, so prerendering never needs its env vars.
+  const events = useEvents();
   const session = useSession();
+  const [creating, setCreating] = useState(false);
 
-  if (session === undefined) return <Shell />;
-  if (!session) return <Landing />;
-  return <Dashboard session={session} />;
-}
+  // Back from "sign in to create": open the form straight away.
+  useEffect(() => {
+    if (session && new URLSearchParams(window.location.search).has("create")) {
+      window.history.replaceState(null, "", "/");
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setCreating(true);
+    }
+  }, [session]);
 
-function Shell({ children }: { children?: React.ReactNode }) {
+  const openCreate = () => (session ? setCreating(true) : signIn("/?create=1"));
+
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-6 py-10">{children}</main>
-  );
-}
-
-function GitHubMark() {
-  return (
-    <svg viewBox="0 0 16 16" className="h-5 w-5" fill="currentColor" aria-hidden>
-      <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" />
-    </svg>
-  );
-}
-
-function Landing() {
-  const authError =
-    typeof window !== "undefined" && new URLSearchParams(window.location.search).has("auth_error");
-  return (
-    <Shell>
-      <div className="flex flex-1 flex-col items-center justify-center text-center">
-        <p className="mb-4 text-6xl">🔥</p>
-        <h1 className="text-6xl font-black tracking-tight sm:text-8xl">
-          ROAST <span className="fire-text">MY HACK</span>
-        </h1>
-        <p className="mt-6 max-w-md text-lg text-zinc-400">
-          Paste your repo. Get cooked by a brutal senior engineer. Then bet on who actually wins.
-        </p>
-        <button
-          onClick={() => signIn()}
-          className="mt-10 inline-flex items-center gap-3 rounded-full bg-white px-8 py-4 text-lg font-bold text-black transition hover:scale-105 hover:bg-orange-100"
-        >
-          <GitHubMark /> Sign in with GitHub
+    <>
+      <Nav>
+        <button onClick={openCreate} className="btn-ink hidden px-4 py-2 text-sm sm:block">
+          Start a market
         </button>
-        {authError && <p className="mt-4 text-sm text-red-400">Sign-in failed. Try again.</p>}
-        <Link href="/board" className="mt-6 text-sm text-zinc-500 underline-offset-4 hover:underline">
-          Just watching? Open the board →
-        </Link>
-      </div>
-    </Shell>
+      </Nav>
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-20 sm:px-6">
+        <section className="grid gap-10 border-b-4 border-ink py-12 lg:grid-cols-[1fr_320px] lg:py-16">
+          <div>
+            <p className="kicker text-base text-press">Extra! Extra!</p>
+            <h1 className="hed mt-3 text-7xl sm:text-8xl lg:text-9xl">Who wins the hackathon?</h1>
+            <p className="dropcap mt-6 max-w-2xl font-serif text-xl leading-relaxed sm:text-2xl">
+              Every repo gets roasted by an AI senior engineer with no patience and a long memory for bad commit
+              messages. Then the whole room bets on the winner in a live prediction market, splashed across the big
+              screen.
+            </p>
+            <button onClick={openCreate} className="btn-ink mt-8 px-7 py-3 text-2xl">
+              Start a market for your hackathon
+            </button>
+          </div>
+          <aside className="box self-start p-5">
+            <p className="hed text-2xl">How it works</p>
+            <ol className="mt-3 space-y-3 font-serif text-lg leading-snug">
+              <li>
+                <b className="hed mr-2 text-press">1.</b>Start a market and put the board on the projector.
+              </li>
+              <li>
+                <b className="hed mr-2 text-press">2.</b>Hackers paste their repo and get roasted live.
+              </li>
+              <li>
+                <b className="hed mr-2 text-press">3.</b>Everyone gets 100 coins to bet on the winner.
+              </li>
+              <li>
+                <b className="hed mr-2 text-press">4.</b>The judges pick. Winning shares pay one coin each.
+              </li>
+            </ol>
+          </aside>
+        </section>
+
+        <div className="mt-8 flex items-center gap-4">
+          <h2 className="hed text-3xl">Today&apos;s markets</h2>
+          <span className="h-0.5 flex-1 bg-ink" />
+        </div>
+
+        {events === null ? (
+          <div className="mt-4 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="h-56 animate-pulse bg-paper-dark" />
+            ))}
+          </div>
+        ) : events.length === 0 ? (
+          <div className="py-16 text-center">
+            <p className="hed text-5xl">No markets yet</p>
+            <button onClick={openCreate} className="mt-4 font-serif text-xl italic text-press underline">
+              Start the first one
+            </button>
+          </div>
+        ) : (
+          <div className="mt-2 grid sm:grid-cols-2 lg:grid-cols-3">
+            {events.map((ev) => (
+              <MarketCard key={ev.id} ev={ev} />
+            ))}
+          </div>
+        )}
+      </main>
+      {creating && <CreateModal onClose={() => setCreating(false)} />}
+    </>
   );
 }
 
-function Dashboard({ session }: { session: Session }) {
-  const supabase = supabaseBrowser();
-  const login: string = session.user.user_metadata.user_name;
-  const avatar: string | undefined = session.user.user_metadata.avatar_url;
+function MarketCard({ ev }: { ev: EventSummary }) {
+  const prices = marketPrices(ev, ev.hacks);
+  const top = [...ev.hacks].sort((a, b) => (prices.get(b.id) ?? 0) - (prices.get(a.id) ?? 0)).slice(0, 3);
+  return (
+    <Link
+      href={`/e/${ev.slug}`}
+      className="group flex flex-col border-b border-ink/40 py-5 sm:px-5 sm:[&:nth-child(2n)]:border-l lg:[&:nth-child(2n)]:border-l-0 lg:[&:not(:nth-child(3n+1))]:border-l"
+    >
+      <p className={`kicker ${ev.resolved_at ? "text-muted" : "text-press"}`}>
+        {ev.resolved_at ? "Final result" : "● Live market"} · by @{ev.created_by}
+      </p>
+      <h3 className="hed mt-1 text-4xl group-hover:text-press">Who wins {ev.name}?</h3>
+      <table className="mt-3 w-full text-sm">
+        <tbody>
+          {top.length === 0 && (
+            <tr>
+              <td className="font-serif italic text-muted">No hacks filed yet. Be the first to get roasted.</td>
+            </tr>
+          )}
+          {top.map((h) => (
+            <tr key={h.id} className="border-t border-ink/20">
+              <td className="py-1.5">
+                <span className="flex items-center gap-2 font-semibold">
+                  <Avatar src={h.avatar_url} size={20} />
+                  <span className="truncate">{shortName(h.repo_name)}</span>
+                  {ev.winner_id === h.id && <span className="kicker bg-ink px-1 text-paper">Won</span>}
+                </span>
+              </td>
+              <td className="hed py-1.5 text-right text-lg tabular-nums">{pct(prices.get(h.id))}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="kicker mt-auto pt-3 text-muted">
+        {coins(ev.volume)} coins traded · {ev.hacks.length} hacks · {ev.traders} traders
+      </p>
+    </Link>
+  );
+}
 
-  const [repoUrl, setRepoUrl] = useState("");
+function CreateModal({ onClose }: { onClose: () => void }) {
+  const router = useRouter();
+  const [name, setName] = useState("");
+  const [slug, setSlug] = useState("");
+  const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [latest, setLatest] = useState<{ hack: Hack; cached: boolean } | null>(null);
-  const market = useMarket();
-  const prices = useMemo(() => currentPrices(market.hacks), [market.hacks]);
-  const mine = market.hacks.filter((h) => h.submitted_by === login).reverse();
-  const me = market.players.find((p) => p.user_login === login);
-  const coins = me ? Number(me.coins) : 100;
-  const myPositions = market.positions.filter((p) => p.user_login === login && Number(p.shares) > 0);
-  const worth = netWorth(coins, myPositions, prices);
+  const finalSlug = touched ? slug : slugify(name);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch("/api/roast", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ repoUrl }),
-      });
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.error ?? "Something broke");
-      setLatest(body);
-      setRepoUrl("");
+      const ev = await createEvent(name, finalSlug);
+      router.push(`/e/${ev.slug}`);
     } catch (err) {
       setError((err as Error).message);
-    } finally {
       setBusy(false);
     }
   }
 
-  const left = Math.max(0, MAX - mine.length);
-
   return (
-    <Shell>
-      <nav className="flex items-center justify-between">
-        <h1 className="text-xl font-black tracking-tight">
-          ROAST <span className="fire-text">MY HACK</span>
-        </h1>
-        <div className="flex items-center gap-4">
-          <Link href="/board" className="text-sm font-semibold text-orange-400 hover:underline">
-            Board →
-          </Link>
-          <div className="flex items-center gap-2">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            {avatar && <img src={avatar} alt="" className="h-8 w-8 rounded-full" />}
-            <span className="text-sm text-zinc-300">@{login}</span>
-          </div>
-          <button
-            onClick={() => supabase.auth.signOut()}
-            className="text-xs text-zinc-500 hover:text-zinc-300"
-          >
-            Sign out
-          </button>
-        </div>
-      </nav>
-
-      <section className="mt-14">
-        <h2 className="text-4xl font-black tracking-tight sm:text-5xl">Drop your repo.</h2>
-        <p className="mt-2 text-zinc-400">
-          Public GitHub repos only. {left} of {MAX} roasts left.
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/60 p-4" onClick={onClose}>
+      <form
+        onSubmit={submit}
+        onClick={(e) => e.stopPropagation()}
+        className="paper w-full max-w-md border-4 border-double border-ink p-6 shadow-[8px_8px_0_#141210]"
+      >
+        <p className="kicker text-press">Classifieds</p>
+        <h2 className="hed mt-1 text-4xl">New hackathon market</h2>
+        <p className="mt-2 font-serif text-muted">
+          Everyone gets 100 coins to trade and up to 3 repos to submit. You pick the winner at the end.
         </p>
-        <form onSubmit={submit} className="mt-6 flex flex-col gap-3 sm:flex-row">
+        <label className="kicker mt-6 block">Hackathon name</label>
+        <input
+          autoFocus
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Supabase Builder Day SF"
+          className="field mt-1 w-full py-2 font-serif text-xl placeholder:text-muted/60"
+        />
+        <label className="kicker mt-5 block">Link</label>
+        <div className="field mt-1 flex items-center py-2 focus-within:border-press">
+          <span className="font-serif text-muted">/e/</span>
           <input
-            value={repoUrl}
-            onChange={(e) => setRepoUrl(e.target.value)}
-            placeholder="https://github.com/you/your-hack"
-            required
-            disabled={busy}
-            className="flex-1 rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-3 text-lg outline-none placeholder:text-zinc-600 focus:border-orange-500"
+            value={finalSlug}
+            onChange={(e) => {
+              setTouched(true);
+              setSlug(slugify(e.target.value));
+            }}
+            className="w-full bg-transparent font-serif text-xl outline-none"
           />
-          <button
-            disabled={busy || !repoUrl.trim()}
-            className="rounded-xl bg-orange-500 px-6 py-3 text-lg font-black text-black transition hover:bg-orange-400 disabled:opacity-50"
-          >
-            {busy ? "Cooking…" : "Roast it 🔥"}
+        </div>
+        {error && <p className="mt-3 font-semibold text-press">{error}</p>}
+        <div className="mt-7 flex items-center justify-end gap-4">
+          <button type="button" onClick={onClose} className="kicker text-muted hover:text-ink">
+            Cancel
           </button>
-        </form>
-        {error && <p className="mt-3 text-red-400">{error}</p>}
-      </section>
-
-      <section className="mt-10 grid grid-cols-2 gap-4">
-        <div className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5">
-          <p className="text-xs font-bold uppercase tracking-widest text-zinc-500">Coins</p>
-          <p className="mt-1 text-4xl font-black tabular-nums text-yellow-300">🪙 {coins.toFixed(1)}</p>
+          <button
+            disabled={busy || name.trim().length < 3 || finalSlug.length < 3}
+            className="btn-ink px-5 py-2 text-lg"
+          >
+            {busy ? "Going to press…" : "Create market"}
+          </button>
         </div>
-        <div className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5">
-          <p className="text-xs font-bold uppercase tracking-widest text-zinc-500">Net worth</p>
-          <p className="mt-1 text-4xl font-black tabular-nums">{worth.toFixed(1)}</p>
-        </div>
-      </section>
-
-      {myPositions.length > 0 && (
-        <section className="mt-4 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5">
-          <h3 className="mb-3 text-xs font-bold uppercase tracking-widest text-zinc-500">Your positions</h3>
-          <table className="w-full text-left text-sm">
-            <thead className="text-zinc-500">
-              <tr>
-                <th className="pb-2 font-medium">Hack</th>
-                <th className="pb-2 text-right font-medium">Shares</th>
-                <th className="pb-2 text-right font-medium">Win %</th>
-                <th className="pb-2 text-right font-medium">Value</th>
-              </tr>
-            </thead>
-            <tbody>
-              {myPositions.map((pos) => {
-                const hack = market.hacks.find((h) => h.id === pos.hack_id);
-                const p = prices.get(pos.hack_id) ?? 0;
-                return (
-                  <tr key={pos.hack_id} className="border-t border-zinc-800">
-                    <td className="py-2 font-semibold">{hack?.repo_name ?? "?"}</td>
-                    <td className="py-2 text-right tabular-nums">{Number(pos.shares).toFixed(1)}</td>
-                    <td className="py-2 text-right tabular-nums">{pct(p)}</td>
-                    <td className="py-2 text-right tabular-nums text-yellow-300">
-                      {(Number(pos.shares) * p).toFixed(1)}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </section>
-      )}
-
-      {latest && (
-        <section className="mt-10">
-          {latest.cached && (
-            <p className="mb-2 text-sm text-zinc-500">Already roasted. Here&apos;s the verdict:</p>
-          )}
-          <RoastCard hack={latest.hack} big />
-        </section>
-      )}
-
-      {mine.length > 0 && (
-        <section className="mt-12">
-          <h3 className="mb-4 text-sm font-bold uppercase tracking-widest text-zinc-500">
-            Your hacks
-          </h3>
-          <div className="flex flex-col gap-4">
-            {mine.map((h) => (
-              <RoastCard key={h.id} hack={h} />
-            ))}
-          </div>
-        </section>
-      )}
-    </Shell>
+      </form>
+    </div>
   );
 }

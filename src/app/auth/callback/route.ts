@@ -11,8 +11,6 @@ export async function GET(request: Request) {
     const supabase = await supabaseServer();
     const { error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error) {
-      // Create the player row (100 coins) on first sign-in.
-      await supabase.rpc("ensure_player");
       return NextResponse.redirect(`${origin}${dest}`);
     }
     console.error(error);

@@ -1,9 +1,7 @@
 export function Sparkline({ values, className = "" }: { values: number[]; className?: string }) {
   const w = 120;
   const h = 32;
-  if (values.length < 2) {
-    return <svg viewBox={`0 0 ${w} ${h}`} className={className} aria-hidden />;
-  }
+  if (values.length < 2) return <svg viewBox={`0 0 ${w} ${h}`} className={className} aria-hidden />;
   const min = Math.min(...values);
   const max = Math.max(...values);
   const span = max - min || 1;
@@ -16,7 +14,7 @@ export function Sparkline({ values, className = "" }: { values: number[]; classN
       <polyline
         points={pts}
         fill="none"
-        stroke={up ? "#34d399" : "#f87171"}
+        stroke={up ? "#1a7f37" : "#e1251b"}
         strokeWidth="2"
         strokeLinejoin="round"
         vectorEffect="non-scaling-stroke"

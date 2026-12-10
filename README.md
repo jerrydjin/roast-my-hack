@@ -1,11 +1,12 @@
 # 🔥 Roast My Hack
 
-A live hackathon app: sign in with GitHub, paste your repo, and an LLM roasts it. Then everyone trades on who wins in an LMSR prediction market, shown live on a big-screen board.
+Polymarket-style prediction markets for any hackathon. Create a market, and every repo submitted to it gets roasted by an AI senior engineer. The room then trades on who wins, live, with LMSR pricing that runs entirely in Postgres.
 
-- `/`: sign in, submit a repo (max 3 each), see your roast, coins, net worth and positions
-- `/board`: live roast cards sorted by win %, with sparklines, Buy 10/25/50 buttons, 👑 Market Favourite, 🔥 Most Cooked, the top 5 richest players and a QR code
+- `/`: every market, showing its top outcomes, volume and traders. Anyone signed in can create one.
+- `/e/<slug>`: the market page. It has the price chart, outcome rows with % chance and a **Buy ¢** button, a trade panel (amount, avg price, shares, "to win"), a portfolio, activity, top traders, repo submission and emoji reactions.
+- `/e/<slug>/board`: the big screen. It shows live cards sorted by win %, sparklines, 👑 Market Favourite and 🔥 Most Cooked, a full-screen takeover for each new roast, a 🏆 winner takeover, the richest traders, "N trading now" (Realtime Presence), emoji reactions sent from phones (Realtime Broadcast), a trade ticker, and a QR code linking to the market.
 
-Stack: Next.js 16 (App Router, TypeScript, Tailwind), Supabase (GitHub OAuth, Postgres, Realtime) and any OpenAI-compatible LLM. All market logic lives in Postgres.
+Stack: Next.js 16 (App Router, TypeScript, Tailwind), Supabase (GitHub OAuth, Postgres, Realtime) and any OpenAI-compatible LLM.
 
 ## Setup
 
@@ -13,19 +14,20 @@ Stack: Next.js 16 (App Router, TypeScript, Tailwind), Supabase (GitHub OAuth, Po
 
 1. Go to [supabase.com/dashboard](https://supabase.com/dashboard) and create a new project. Note the project ref (`<ref>.supabase.co`).
 2. On GitHub, open **Settings → Developer settings → OAuth Apps → New OAuth App**:
-   - Homepage URL: `http://localhost:3000` (change it to the Vercel URL after deploying)
+   - Homepage URL: `http://localhost:3000` (later, your production URL)
    - Authorization callback URL: `https://<ref>.supabase.co/auth/v1/callback`
    - Copy the **Client ID**, then generate and copy a **Client secret**.
 3. In Supabase, open **Authentication → Sign In / Providers → GitHub**, turn it on, paste the Client ID and secret, and save.
 4. In Supabase, open **Authentication → URL Configuration**:
-   - Site URL: `http://localhost:3000` (later, the Vercel URL)
-   - Redirect URLs: `http://localhost:3000/**` and `https://<your-app>.vercel.app/**`
+   - Site URL: `http://localhost:3000` (later, the production URL)
+   - Redirect URLs: `http://localhost:3000/**` plus `https://<your-domain>/**`
 5. In Supabase, open **SQL Editor** and run [`supabase/migrations/0001_init.sql`](supabase/migrations/0001_init.sql). It's safe to run more than once.
+   If the project still has the old single-market schema, run [`supabase/dev/drop_v1.sql`](supabase/dev/drop_v1.sql) first. It deletes that data.
 6. In Supabase, open **Project Settings → API keys** and copy the URL, the anon key and the service_role key.
 
 ### 2. Environment variables
 
-Copy `.env.example` to `.env.local` and fill it in:
+Copy `.env.example` to `.env.local`:
 
 | Variable | Where | Notes |
 | --- | --- | --- |
@@ -35,7 +37,7 @@ Copy `.env.example` to `.env.local` and fill it in:
 | `LLM_API_KEY` | server only | any OpenAI-compatible API |
 | `LLM_BASE_URL` | server only | e.g. `https://api.openai.com/v1` |
 | `LLM_MODEL` | server only | e.g. `gpt-4o-mini` |
-| `GITHUB_TOKEN` | server only, optional | no scopes needed; lifts GitHub's 60 req/hr unauthenticated limit, which shared Vercel IPs hit fast |
+| `GITHUB_TOKEN` | server only, **set it for events** | A fine-grained token with public-repo read only. Without it GitHub allows 60 requests/hour per IP, and each roast uses 5, so a room runs out in minutes. |
 
 ### 3. Run
 
@@ -44,28 +46,36 @@ npm install
 npm run dev
 ```
 
-### 4. Deploy to Vercel
+To deploy, set the same env vars on your host and add its URL to the OAuth app and to Supabase's redirect URLs.
 
-```bash
-vercel
-```
+## Running an event
 
-Add the same env vars in Vercel (Project → Settings → Environment Variables), then `vercel --prod`. Then put the production URL into the GitHub OAuth app's Homepage URL, Supabase's Site URL, and Supabase's Redirect URLs.
+1. Sign in, click **Create market**, and name it after your hackathon. You are its creator.
+2. Put `/e/<slug>/board` on the projector. The QR code takes people to the market page.
+3. People sign in, paste their repo (up to 3 each), and trade with their 100 coins.
+4. When judging ends, click **Resolve** on the winning row (only the creator can see it). Each winning share pays 🪙 1 and trading closes. **Reset market** wipes all trades and refills wallets if you need a re-run.
 
 ## How it works
 
-**Roasts** (`src/app/api/roast/route.ts`): the route parses the URL and returns the cached row if that repo was already roasted, with no LLM call. Otherwise it checks the 3-per-user cap, fetches the README (first 1500 chars), up to 40 top-level files, the last 10 commit messages, the languages and `created_at` from the GitHub API, asks the LLM for a roast under 60 words ending in `Cooked score: X/10`, and inserts the result with the service role key. A trigger enforces the cap in the database too.
+**Roasts** (`src/app/api/roast/route.ts`):
+- Same repo again in the same market: returns the saved roast, with no LLM call.
+- Repo already roasted in another market: reuses that roast.
+- Otherwise: fetches the README (first 1500 chars), up to 40 top-level files, the last 10 commits, the languages and `created_at` from GitHub, and asks the LLM for a short tabloid headline (stored in `hacks.headline`, shown as the story headline) and a roast under 60 words ending in `Cooked score: X/10`.
+- Rows are inserted with the service role key. A trigger enforces the per-market cap and blocks new hacks after resolution.
 
-**Market** (`supabase/migrations/0001_init.sql`): LMSR with b = 100 across all hacks.
+**Market** (`supabase/migrations/0001_init.sql`): each event is its own LMSR market with b = 100.
 
 - `C(q) = b · ln Σ exp(q_i / b)`, `price_i = exp(q_i / b) / Σ exp(q_j / b)`
-- `buy(hack_id, spend)` is a `security definer` RPC. It locks every hack row (prices depend on all of them) and the player row, binary-searches the shares where `C(q + x·e_i) − C(q) = spend`, checks coins, then in one transaction deducts coins, updates `hacks.q`, upserts `positions` and inserts a `trades` row. It uses a log-sum-exp shift so large `q` stays stable.
-- New hacks enter at `q = 0`, and prices renormalise automatically.
+- `buy(hack_id, spend)`:
+  - Locks the event, its hacks and the buyer's wallet.
+  - Binary-searches the number of shares where `C(q + x·e_i) − C(q) = spend`.
+  - In one transaction: checks coins, deducts them, updates `q`, upserts the position and logs the trade. A log-sum-exp shift keeps large `q` stable.
+- `create_event`, `join_event` (makes the 100-coin wallet), `resolve` (creator only: pays 1 coin per winning share and closes the market) and `reset_market`.
 - Identity comes from `auth.identities` (written by GitHub), not from the user-editable `user_metadata`.
-- RLS: every table is readable by everyone, so the board works signed out. No client can write directly: rows change only through `buy()`, `ensure_player()` or the server route.
-- Realtime is enabled on `hacks`, `trades`, `players` and `positions`.
+- RLS: every table is readable by everyone, so boards work signed out. No client can write directly; all writes go through the RPCs above or the server route.
+- Realtime publishes `events`, `hacks`, `players`, `positions` and `trades`. Presence and Broadcast run on a `room:<event>` channel.
 
-The board rebuilds each hack's price history by replaying launches and trades (`src/lib/lmsr.ts`), and values positions at the current win probability.
+The client rebuilds price history by replaying launches and trades (`src/lib/lmsr.ts`). It previews trades with the closed form `x = b·ln(1 + S·(e^{s/b} − 1)/e_i)`, which gives the same number as the server's binary search.
 
 ## Tests
 
@@ -73,4 +83,11 @@ The board rebuilds each hack's price history by replaying launches and trades (`
 node scripts/test-sql.mjs
 ```
 
-This runs the migration in an in-memory Postgres (PGlite) with a stubbed `auth` schema. It checks the submission cap, that the LMSR cost equals the spend, the closed-form share count, that prices sum to 1, position and trade bookkeeping, rejected trades not charging, renormalisation when a hack is added, large-spend stability, and the realtime publication.
+This runs the migration twice in an in-memory Postgres (PGlite) with a stubbed `auth` schema, and checks:
+- event creation and slug rules
+- the per-market cap and per-market repo uniqueness
+- that the LMSR cost equals the spend and the share count matches the closed form
+- that prices sum to 1, and that each market's wallets and prices are kept separate
+- that bad trades are rejected and resolution pays only the winners
+- that a closed market blocks trades and new submissions
+- reset, stability with large spends, and the realtime publication

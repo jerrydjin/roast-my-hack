@@ -1,26 +1,174 @@
 @import "tailwindcss";
 
+/* The Daily Roast: newsprint, ink, and one red. */
 :root {
-  --background: #09090b;
-  --foreground: #fafafa;
-  color-scheme: dark;
+  --paper: #efe9dc;
+  --ink: #141210;
+  color-scheme: light;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-paper: var(--paper);
+  --color-paper-dark: #e3dccb;
+  --color-ink: var(--ink);
+  --color-press: #e1251b;
+  --color-up: #1a7f37;
+  --color-muted: #6b6457;
+  --font-sans: var(--font-archivo);
+  --font-serif: var(--font-source-serif);
+  --font-display: var(--font-anton);
+  --font-blackletter: var(--font-unifraktur);
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
+  background: var(--paper);
+  color: var(--ink);
 }
 
-.fire-text {
-  background: linear-gradient(90deg, #f97316, #ef4444 50%, #eab308);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+/* Component classes sit in a layer so Tailwind utilities can override them. */
+@layer components {
+  /* Faint halftone dots, like cheap newsprint. */
+  .paper {
+    background-color: var(--paper);
+    background-image: radial-gradient(rgb(0 0 0 / 0.045) 1px, transparent 1px);
+    background-size: 3px 3px;
+  }
+
+  ::selection {
+    background: #e1251b;
+    color: #fff;
+  }
+
+  /* Headlines */
+  .hed {
+    font-family: var(--font-anton);
+    text-transform: uppercase;
+    line-height: 0.9;
+    letter-spacing: -0.005em;
+  }
+
+  /* Small caps-ish labels: kicker, bylines, table heads */
+  .kicker {
+    font-family: var(--font-archivo);
+    font-weight: 800;
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+
+  /* Red drop cap on roast copy */
+  .dropcap::first-letter {
+    font-family: var(--font-anton);
+    float: left;
+    font-size: 3.6em;
+    line-height: 0.8;
+    padding: 0.08em 0.12em 0 0;
+    color: #e1251b;
+  }
+
+  /* Rubber stamp: red ink, slightly worn, tilted. */
+  .stamp {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    border: 0.12em solid #e1251b;
+    color: #e1251b;
+    font-family: var(--font-anton);
+    line-height: 1;
+    padding: 0.12em 0.35em 0.18em;
+    transform: rotate(-9deg);
+    mix-blend-mode: multiply;
+    mask-image: radial-gradient(circle at 30% 40%, #000 55%, rgb(0 0 0 / 0.55) 56%, #000 72%);
+  }
+  .stamp .stamp-label {
+    font-size: 0.28em;
+    letter-spacing: 0.14em;
+  }
+
+  /* Ink button: square, black, goes red on hover. */
+  .btn-ink {
+    background: var(--ink);
+    color: var(--paper);
+    font-family: var(--font-anton);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    transition: background 0.12s;
+  }
+  .btn-ink:hover:not(:disabled) {
+    background: #e1251b;
+  }
+  .btn-ink:disabled {
+    opacity: 0.4;
+  }
+  .btn-ghost {
+    border: 2px solid var(--ink);
+    font-family: var(--font-anton);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    transition: background 0.12s, color 0.12s;
+  }
+  .btn-ghost:hover {
+    background: var(--ink);
+    color: var(--paper);
+  }
+
+  /* Form fields: underline only, like filling in a coupon. */
+  .field {
+    background: transparent;
+    border: 0;
+    border-bottom: 2px solid var(--ink);
+    outline: none;
+  }
+  .field:focus {
+    border-bottom-color: #e1251b;
+  }
+
+  /* Box with a thin rule, used for panels. */
+  .box {
+    border: 2px solid var(--ink);
+    background: rgb(255 255 255 / 0.25);
+  }
+
+  /* Photos printed in newsprint: grey and contrasty. */
+  .newsphoto {
+    filter: grayscale(1) contrast(1.25) sepia(0.15);
+  }
+}
+
+@keyframes float-up {
+  0% { transform: translateY(0) scale(0.6); opacity: 0; }
+  10% { transform: translateY(-20px) scale(1.2); opacity: 1; }
+  100% { transform: translateY(-70vh) scale(1); opacity: 0; }
+}
+.float-up { animation: float-up 3.8s ease-out forwards; }
+
+/* Stamp lands on the page. */
+@keyframes slam {
+  0% { transform: scale(3) rotate(-20deg); opacity: 0; }
+  60% { transform: scale(0.92) rotate(-7deg); opacity: 1; }
+  100% { transform: scale(1) rotate(-9deg); }
+}
+.slam { animation: slam 0.45s cubic-bezier(.2,1.4,.4,1) both; }
+
+@keyframes rise {
+  from { transform: translateY(24px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+.rise { animation: rise 0.5s ease-out both; }
+
+/* Price flash when a number changes. */
+@keyframes flash {
+  0% { background: #e1251b; color: #fff; }
+  100% { background: transparent; }
+}
+.flash { animation: flash 1.2s ease-out; }
+
+@keyframes ticker {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+.ticker { animation: ticker 40s linear infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ticker, .slam, .rise, .flash, .float-up { animation: none; }
 }
