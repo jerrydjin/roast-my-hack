@@ -28,7 +28,7 @@ function SectionHead({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex items-center gap-3">
       <h2 className="hed shrink-0 text-2xl">{children}</h2>
-      <span className="h-0.5 flex-1 bg-ink" />
+      <span className="h-px flex-1 bg-ink/40" />
     </div>
   );
 }
@@ -102,14 +102,22 @@ export function EventView() {
         </Link>
       </Nav>
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-24 pt-8 sm:px-6">
-        <header className="border-b-2 border-ink pb-5">
-          <p className={`kicker text-sm ${closed ? "text-muted" : "text-press"}`}>
-            {closed ? "Final result" : "● Live market"} · {room.online} reading now · by @{event.created_by}
-          </p>
-          <h1 className="hed mt-2 text-6xl sm:text-7xl lg:text-8xl">Who wins {event.name}?</h1>
-          <p className="mt-2 font-serif text-2xl italic">The critic roasts and sets the odds. The room bets against it.</p>
-          <p className="kicker mt-3 text-muted">
-            {coins(volume)} coins traded · {hacks.length} hacks · {players.length} traders
+        <header className="border-b border-ink/30 pb-5">
+          <h1 className="hed text-5xl sm:text-6xl lg:text-7xl">Who wins {event.name}?</h1>
+          <p className="mt-2 font-serif text-xl italic">The critic roasts and sets the odds. The room bets against it.</p>
+          <p className="meta mt-3 flex flex-wrap items-center gap-x-3">
+            {closed ? (
+              <span>Resolved</span>
+            ) : (
+              <span className="flex items-center gap-1.5 text-xs font-bold text-press">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-press" />
+                LIVE
+              </span>
+            )}
+            <span>{coins(volume)} vol</span>
+            <span>{players.length} traders</span>
+            <span>{room.online} watching</span>
+            <span>by @{event.created_by}</span>
           </p>
         </header>
 
@@ -117,9 +125,8 @@ export function EventView() {
           <div className="rise mt-6 flex items-center gap-5 bg-ink p-5 text-paper">
             <Avatar src={winner.avatar_url} size={56} />
             <div>
-              <p className="kicker text-[#ff8a80]">Market resolved</p>
               <p className="hed text-4xl">{shortName(winner.repo_name)} wins</p>
-              <p className="font-serif italic opacity-80">Each winning share paid one coin.</p>
+              <p className="text-sm opacity-70">Each winning share paid 1 coin.</p>
             </div>
           </div>
         )}
@@ -132,8 +139,8 @@ export function EventView() {
                 {hacks.length ? (
                   <PriceChart series={chartSeries} labels={labels} />
                 ) : (
-                  <div className="flex h-64 items-center justify-center font-serif text-xl italic text-muted">
-                    The chart starts when the first repo gets roasted.
+                  <div className="meta flex h-48 items-center justify-center">
+                    No hacks yet
                   </div>
                 )}
               </div>
@@ -141,11 +148,8 @@ export function EventView() {
 
             <section className="mt-10">
               <SectionHead>The field</SectionHead>
-              {ranked.length === 0 && (
-                <p className="py-8 text-center font-serif text-lg italic text-muted">
-                  No hacks filed yet. Submit yours below.
-                </p>
-              )}
+              {ranked.length === 0 && <p className="meta py-6">No hacks yet</p>}
+              <div className={ranked.length ? "card mt-4 divide-y divide-ink/20" : ""}>
               {ranked.map((h, i) => (
                 <OutcomeRow
                   key={h.id}
@@ -162,6 +166,7 @@ export function EventView() {
                   onBuy={() => setSelectedId(h.id)}
                 />
               ))}
+              </div>
             </section>
 
             {!closed && (
@@ -174,16 +179,16 @@ export function EventView() {
             )}
 
             <section className="mt-10">
-              <div className="flex items-end gap-6 border-b-2 border-ink">
+              <div className="flex items-end gap-6 border-b border-ink/40">
                 {(["activity", "holders"] as const).map((t) => (
                   <button
                     key={t}
                     onClick={() => setTab(t)}
-                    className={`hed -mb-0.5 border-b-4 pb-1 text-2xl ${
+                    className={`hed -mb-px border-b-2 pb-1 text-xl ${
                       tab === t ? "border-press" : "border-transparent text-muted hover:text-ink"
                     }`}
                   >
-                    {t === "holders" ? "The rich list" : "Market wire"}
+                    {t === "holders" ? "Leaderboard" : "Activity"}
                   </button>
                 ))}
               </div>
@@ -195,8 +200,8 @@ export function EventView() {
             </section>
 
             {isCreator && (
-              <p className="mt-8 font-serif text-muted">
-                You created this market: use <b>Resolve</b> on the winning row when judging ends.{" "}
+              <p className="meta mt-8">
+                Your market. Resolve the winner from its row.{" "}
                 <button
                   onClick={() =>
                     confirm("Reset the market? This deletes every trade and refills all wallets.") &&
@@ -231,8 +236,8 @@ export function EventView() {
               />
             )}
             <div>
-              <p className="kicker text-muted">Heckle the big screen</p>
-              <div className="mt-1 flex justify-between py-1">
+              <p className="meta">React on the big screen</p>
+              <div className="mt-1 flex justify-between">
                 {REACTIONS.map((e) => (
                   <button
                     key={e}
@@ -278,26 +283,22 @@ function OutcomeRow({
   onBuy: () => void;
 }) {
   return (
-    <div className={`border-b border-ink/30 ${isSelected ? "bg-paper-dark/70" : ""}`}>
-      <div className="flex cursor-pointer items-center gap-3 px-2 py-4 hover:bg-paper-dark/50" onClick={onToggle}>
-        <span className="hed w-7 shrink-0 text-2xl text-muted">{rank}</span>
-        <Avatar src={hack.avatar_url} size={44} />
+    <div className={isSelected ? "bg-paper-dark/60" : ""}>
+      <div className="flex cursor-pointer items-center gap-3 px-3 py-3 hover:bg-paper-dark/40" onClick={onToggle}>
+        <span className="w-4 shrink-0 text-sm font-semibold tabular-nums text-muted">{rank}</span>
+        <Avatar src={hack.avatar_url} size={36} />
         <div className="min-w-0 flex-1">
-          <p className="hed truncate text-2xl sm:text-3xl">
-            {headlineOf(hack)}
-            {isWinner && <span className="kicker ml-2 bg-ink px-1.5 align-middle text-paper">Winner</span>}
+          <p className="truncate font-semibold">
+            {shortName(hack.repo_name)}
+            {isWinner && <span className="ml-2 bg-ink px-1.5 text-xs text-paper">Winner</span>}
           </p>
-          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-            <span className="font-semibold">{shortName(hack.repo_name)}</span>
-            <span className="text-muted">@{hack.submitted_by}</span>
+          <div className="mt-0.5 flex items-center gap-2 text-sm">
             <CookedPill score={hack.cooked_score} />
-            <span className="hidden font-serif italic text-muted sm:inline">
-              {isOpen ? "Hide the roast" : "Read the roast"}
-            </span>
+            <span className="truncate font-serif italic text-muted">{headlineOf(hack)}</span>
           </div>
         </div>
-        <div className="w-28 shrink-0 text-right">
-          <span className="hed block text-3xl tabular-nums">{pct(price)}</span>
+        <div className="w-24 shrink-0 text-right">
+          <span className="hed block text-2xl tabular-nums">{pct(price)}</span>
           <CriticDelta room={price} critic={criticPrice} />
         </div>
         <div className="hidden w-36 justify-end gap-2 sm:flex" onClick={(e) => e.stopPropagation()}>
@@ -315,7 +316,7 @@ function OutcomeRow({
           {!closed && (
             <button
               onClick={onBuy}
-              className={isSelected ? "btn-ink bg-press px-3 py-1.5" : "btn-ink px-3 py-1.5"}
+              className={isSelected ? "btn-ink bg-press px-3 py-1.5 text-sm" : "btn-ink px-3 py-1.5 text-sm"}
             >
               Buy {cents(price)}
             </button>
@@ -323,16 +324,16 @@ function OutcomeRow({
         </div>
       </div>
       {isOpen && (
-        <div className="rise flex items-start gap-6 px-2 pb-6 sm:pl-[5.5rem]">
+        <div className="rise flex items-start gap-6 px-3 pb-5 sm:pl-[4.75rem]">
           <div className="flex-1">
-            <p className="dropcap whitespace-pre-line font-serif text-xl leading-relaxed">{roastBody(hack.roast)}</p>
+            <p className="whitespace-pre-line font-serif text-lg leading-relaxed">{roastBody(hack.roast)}</p>
             <a
               href={hack.repo_url}
               target="_blank"
               rel="noreferrer"
-              className="kicker mt-3 inline-block underline underline-offset-4 hover:text-press"
+              className="meta mt-2 inline-block underline underline-offset-4 hover:text-ink"
             >
-              View the repo ↗
+              @{hack.submitted_by}/{shortName(hack.repo_name)} ↗
             </a>
             {!closed && (
               <button onClick={onBuy} className="btn-ink ml-4 px-3 py-1 sm:hidden">
@@ -340,7 +341,7 @@ function OutcomeRow({
               </button>
             )}
           </div>
-          <CookedStamp score={hack.cooked_score} className="mr-2 mt-2 hidden shrink-0 text-5xl sm:inline-flex" />
+          <CookedStamp score={hack.cooked_score} className="mr-2 mt-1 hidden shrink-0 text-4xl sm:inline-flex" />
         </div>
       )}
     </div>
@@ -384,31 +385,19 @@ function TradePanel({
     }
   }
 
-  if (!selected) return <div className="box p-5 font-serif italic text-muted">Nothing to trade yet.</div>;
+  if (!selected) return <div className="card meta p-4">Nothing to trade yet</div>;
 
   return (
-    <div className="box p-5">
+    <div className="card p-4">
       <div className="flex items-center gap-3">
-        <Avatar src={selected.avatar_url} size={40} />
-        <div className="min-w-0">
-          <p className="hed truncate text-2xl">{shortName(selected.repo_name)}</p>
-          <p className="font-serif text-sm italic text-muted">Pays one coin per share if it wins</p>
-        </div>
-      </div>
-      <div className="mt-4 grid grid-cols-2 border-2 border-ink">
-        <div className="bg-ink py-2 text-center text-paper">
-          <span className="kicker block opacity-70">Yes</span>
-          <span className="hed text-2xl">{cents(price)}</span>
-        </div>
-        <div className="py-2 text-center text-muted">
-          <span className="kicker block">No</span>
-          <span className="hed text-2xl">{cents(1 - price)}</span>
-        </div>
+        <Avatar src={selected.avatar_url} size={32} />
+        <p className="hed min-w-0 flex-1 truncate text-xl">{shortName(selected.repo_name)}</p>
+        <span className="hed text-2xl tabular-nums">{pct(price)}</span>
       </div>
 
-      <div className="mt-5 flex items-center justify-between">
-        <span className="kicker">Stake</span>
-        <span className="kicker text-muted">Balance {balance.toFixed(2)}</span>
+      <div className="mt-4 flex items-center justify-between text-sm">
+        <span className="font-semibold">Amount</span>
+        <span className="meta">Balance {balance.toFixed(2)}</span>
       </div>
       <div className="field mt-1 flex items-baseline gap-2 focus-within:border-press">
         <input
@@ -417,7 +406,7 @@ function TradePanel({
           onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ""))}
           className="hed w-full bg-transparent py-1 text-right text-4xl outline-none"
         />
-        <span className="kicker text-muted">coins</span>
+        <span className="meta">coins</span>
       </div>
       <div className="mt-3 grid grid-cols-4 gap-2">
         {[10, 25, 50].map((n) => (
@@ -446,8 +435,8 @@ function TradePanel({
               {pct(price)} → {pct(preview.after)}
             </dd>
           </div>
-          <div className="flex items-baseline justify-between border-t-2 border-ink pt-2">
-            <dt className="kicker">To win</dt>
+          <div className="flex items-baseline justify-between border-t border-ink/30 pt-2">
+            <dt className="font-semibold">To win</dt>
             <dd className="hed text-2xl tabular-nums text-up">
               {preview.shares.toFixed(2)}{" "}
               <span className="text-sm">(+{Math.round((preview.shares / spend - 1) * 100)}%)</span>
@@ -457,17 +446,17 @@ function TradePanel({
       )}
 
       {closed ? (
-        <div className="hed mt-5 bg-paper-dark py-3 text-center text-xl text-muted">Market closed</div>
+        <div className="meta mt-4 bg-paper-dark py-3 text-center">Market closed</div>
       ) : signedIn ? (
         <button
           onClick={submit}
           disabled={busy || !(spend > 0) || spend > balance}
-          className="btn-ink mt-5 w-full py-3 text-2xl"
+          className="btn-ink mt-4 w-full py-2.5"
         >
-          {busy ? "Placing bet…" : spend > balance ? "Not enough coins" : `Bet on ${shortName(selected.repo_name)}`}
+          {busy ? "Buying…" : spend > balance ? "Not enough coins" : `Buy Yes · ${cents(price)}`}
         </button>
       ) : (
-        <button onClick={() => signIn(window.location.pathname)} className="btn-ink mt-5 w-full py-3 text-2xl">
+        <button onClick={() => signIn(window.location.pathname)} className="btn-ink mt-4 w-full py-2.5">
           Sign in to trade
         </button>
       )}
@@ -492,19 +481,19 @@ function Portfolio({
 }) {
   const value = positions.reduce((s, p) => s + Number(p.shares) * (valuation.get(p.hack_id) ?? 0), 0);
   return (
-    <div className="box p-5">
+    <div className="card p-4">
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <p className="kicker text-muted">Cash</p>
-          <p className="hed text-3xl tabular-nums">{coinsLeft.toFixed(2)}</p>
+          <p className="meta">Cash</p>
+          <p className="hed text-2xl tabular-nums">{coinsLeft.toFixed(2)}</p>
         </div>
         <div>
-          <p className="kicker text-muted">Net worth</p>
-          <p className="hed text-3xl tabular-nums">{(coinsLeft + value).toFixed(2)}</p>
+          <p className="meta">Net worth</p>
+          <p className="hed text-2xl tabular-nums">{(coinsLeft + value).toFixed(2)}</p>
         </div>
       </div>
       {positions.length > 0 && (
-        <ul className="mt-4 space-y-2 border-t-2 border-ink pt-3 text-sm">
+        <ul className="mt-3 space-y-2 border-t border-ink/30 pt-3 text-sm">
           {positions.map((p) => {
             const h = hacks.find((x) => x.id === p.hack_id);
             const pr = prices.get(p.hack_id) ?? 0;
@@ -534,20 +523,21 @@ function Activity({
   players: { user_login: string; avatar_url: string | null }[];
 }) {
   const recent = [...trades].reverse().slice(0, 25);
-  if (!recent.length) return <p className="py-8 text-center font-serif italic text-muted">No trades yet.</p>;
+  if (!recent.length) return <p className="meta py-6">No trades yet</p>;
   return (
     <ul className="divide-y divide-ink/20">
       {recent.map((t) => {
         const h = hacks.find((x) => x.id === t.hack_id);
         const p = players.find((x) => x.user_login === t.user_login);
         return (
-          <li key={t.id} className="rise flex items-center gap-3 py-3">
-            <Avatar src={p?.avatar_url} size={26} />
-            <span className="min-w-0 flex-1 truncate font-serif">
-              <b>@{t.user_login}</b> bought {Number(t.shares).toFixed(1)} shares of{" "}
-              <b>{h ? shortName(h.repo_name) : "?"}</b> for {Number(t.cost).toFixed(0)} coins
+          <li key={t.id} className="rise flex items-center gap-3 py-2.5 text-sm">
+            <Avatar src={p?.avatar_url} size={22} />
+            <span className="min-w-0 flex-1 truncate">
+              <b>@{t.user_login}</b> <span className="text-muted">bought</span>{" "}
+              <b>{h ? shortName(h.repo_name) : "?"}</b>
             </span>
-            <span className="kicker shrink-0 text-muted">{ago(t.created_at)}</span>
+            <span className="font-semibold tabular-nums">{Number(t.cost).toFixed(0)}</span>
+            <span className="meta w-14 shrink-0 text-right text-xs">{ago(t.created_at)}</span>
           </li>
         );
       })}
@@ -575,15 +565,15 @@ function Holders({
     }))
     .sort((a, b) => b.worth - a.worth)
     .slice(0, 20);
-  if (!rows.length) return <p className="py-8 text-center font-serif italic text-muted">No traders yet.</p>;
+  if (!rows.length) return <p className="meta py-6">No traders yet</p>;
   return (
     <ol className="divide-y divide-ink/20">
       {rows.map((p, i) => (
-        <li key={p.user_login} className="flex items-center gap-3 py-3">
-          <span className="hed w-6 text-xl text-muted">{i + 1}</span>
-          <Avatar src={p.avatar_url} size={26} />
+        <li key={p.user_login} className="flex items-center gap-3 py-2.5 text-sm">
+          <span className="w-5 font-semibold tabular-nums text-muted">{i + 1}</span>
+          <Avatar src={p.avatar_url} size={22} />
           <span className="flex-1 truncate font-semibold">@{p.user_login}</span>
-          <span className="hed text-xl tabular-nums">{p.worth.toFixed(1)}</span>
+          <span className="font-bold tabular-nums">{p.worth.toFixed(1)}</span>
         </li>
       ))}
     </ol>
@@ -606,8 +596,14 @@ function SubmitRepo({ eventId, signedIn, max, mine }: { eventId: string; signedI
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ repoUrl, eventId }),
       });
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.error ?? "Something broke");
+      // A platform timeout or crash page isn't JSON; don't surface the parse error.
+      const body = await res.json().catch(() => ({
+        error:
+          res.status === 504
+            ? "The roaster took too long. Try again."
+            : `The server replied with an error (${res.status}). Try again.`,
+      }));
+      if (!res.ok || body.error) throw new Error(body.error ?? "Something broke");
       setResult(body);
       setRepoUrl("");
     } catch (err) {
@@ -618,44 +614,41 @@ function SubmitRepo({ eventId, signedIn, max, mine }: { eventId: string; signedI
   }
 
   return (
-    <section className="mt-10 border-2 border-ink p-5 sm:p-6">
-      <h2 className="hed mt-1 text-4xl">Got a hack in this? File your story.</h2>
-      <p className="mt-2 font-serif text-muted">
-        Paste a public GitHub repo. Our critic reads it, roasts it, and its cooked score sets your opening odds.{" "}
-        {signedIn && `${Math.max(0, max - mine)} of ${max} left.`}
-      </p>
+    <section className="card mt-6 p-4">
+      <div className="flex items-baseline justify-between gap-4">
+        <h2 className="hed text-2xl">Submit your hack</h2>
+        {signedIn && <span className="meta">{Math.max(0, max - mine)} of {max} left</span>}
+      </div>
       {signedIn ? (
-        <form onSubmit={submit} className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
+        <form onSubmit={submit} className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end">
           <input
             value={repoUrl}
             onChange={(e) => setRepoUrl(e.target.value)}
-            placeholder="https://github.com/you/your-hack"
+            placeholder="github.com/you/your-hack"
             disabled={busy}
-            className="field flex-1 py-2 font-serif text-xl placeholder:text-muted/60"
+            className="field flex-1 py-1.5 text-lg placeholder:text-muted/60"
           />
-          <button disabled={busy || !repoUrl.trim()} className="btn-ink px-6 py-2.5 text-xl">
-            {busy ? "Going to press…" : "Roast it"}
+          <button disabled={busy || !repoUrl.trim()} className="btn-ink px-5 py-2">
+            {busy ? "Roasting…" : "Roast it"}
           </button>
         </form>
       ) : (
-        <button onClick={() => signIn(window.location.pathname)} className="btn-ink mt-4 px-5 py-2.5 text-lg">
+        <button onClick={() => signIn(window.location.pathname)} className="btn-ink mt-3 px-5 py-2 text-sm">
           Sign in with GitHub to submit
         </button>
       )}
       {error && <p className="mt-3 font-semibold text-press">{error}</p>}
       {result && (
-        <div className="rise mt-6 border-t-2 border-ink pt-4">
-          <p className="kicker text-press">
-            {result.cached ? "Already in this market" : "Just roasted"} · {shortName(result.hack.repo_name)}
-          </p>
+        <div className="rise mt-4 border-t border-ink/30 pt-4">
+          <p className="meta">{result.cached ? "Already in this market" : "Just roasted"}</p>
           <div className="flex items-start gap-6">
             <div className="flex-1">
-              <p className="hed mt-1 text-4xl">{headlineOf(result.hack)}</p>
-              <p className="dropcap mt-3 whitespace-pre-line font-serif text-xl leading-relaxed">
+              <p className="hed mt-1 text-3xl">{headlineOf(result.hack)}</p>
+              <p className="mt-2 whitespace-pre-line font-serif text-lg leading-relaxed">
                 {roastBody(result.hack.roast)}
               </p>
             </div>
-            <CookedStamp score={result.hack.cooked_score} className="slam mt-4 shrink-0 text-6xl" />
+            <CookedStamp score={result.hack.cooked_score} className="slam mt-2 shrink-0 text-5xl" />
           </div>
         </div>
       )}

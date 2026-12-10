@@ -34,15 +34,10 @@ export function CookedStamp({
   );
 }
 
-/** Inline version for tables and bylines. */
+/** Small chip for rows and bylines. */
 export function CookedPill({ score }: { score: number }) {
-  const hot = score >= 7;
   return (
-    <span
-      className={`kicker inline-block border-2 px-1 leading-tight ${
-        hot ? "border-press bg-press text-white" : "border-press text-press"
-      }`}
-    >
+    <span className="inline-block whitespace-nowrap bg-press/10 px-1.5 text-xs font-semibold leading-5 text-press">
       {score}/10 cooked
     </span>
   );

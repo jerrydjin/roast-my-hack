@@ -25,16 +25,16 @@ export function Nav({ children }: { children?: ReactNode }) {
         {session === undefined ? null : session ? (
           <div className="flex items-center gap-3">
             <Avatar src={session.user.user_metadata.avatar_url} size={30} />
-            <span className="kicker hidden sm:inline">@{login}</span>
+            <span className="hidden text-sm font-semibold sm:inline">@{login}</span>
             <button
               onClick={() => supabaseBrowser().auth.signOut()}
-              className="kicker text-muted underline-offset-4 hover:text-press hover:underline"
+              className="meta hover:text-ink"
             >
               Sign out
             </button>
           </div>
         ) : (
-          <button onClick={() => signIn(window.location.pathname)} className="btn-ink px-4 py-2 text-sm">
+          <button onClick={() => signIn(window.location.pathname)} className="btn-ink px-4 py-1.5 text-sm">
             Sign in with GitHub
           </button>
         )}

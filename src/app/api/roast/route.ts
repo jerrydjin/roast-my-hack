@@ -5,7 +5,33 @@ import { roastRepo } from "@/lib/llm";
 
 const err = (error: string, status: number) => NextResponse.json({ error }, { status });
 
+// Fetching the repo and roasting it takes ~5-15s; give the platform room.
+export const maxDuration = 60;
+
+const REQUIRED_ENV = [
+  "NEXT_PUBLIC_SUPABASE_URL",
+  "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+  "SUPABASE_SERVICE_ROLE_KEY",
+  "LLM_API_KEY",
+  "LLM_MODEL",
+] as const;
+
+/** Always answer in JSON, so the client can show a real message instead of a parse error. */
 export async function POST(req: Request) {
+  const missing = REQUIRED_ENV.filter((k) => !process.env[k]);
+  if (missing.length) {
+    console.error(`/api/roast: missing env vars ${missing.join(", ")}`);
+    return err(`Server isn't configured: missing ${missing.join(", ")}`, 500);
+  }
+  try {
+    return await roast(req);
+  } catch (e) {
+    console.error(e);
+    return err("Something broke on our end. Try again.", 500);
+  }
+}
+
+async function roast(req: Request) {
   const supabase = await supabaseServer();
   const {
     data: { user },

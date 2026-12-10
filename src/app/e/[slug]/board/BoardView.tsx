@@ -119,7 +119,7 @@ export function BoardView() {
       <header className="px-6 pt-6 lg:px-10">
         <h1 className="text-center font-blackletter text-6xl leading-none lg:text-7xl">The Daily Roast</h1>
         <p className="mt-2 text-center font-serif text-xl italic lg:text-2xl">The critic roasts and sets the odds. The room bets against it.</p>
-        <div className="kicker mt-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-1 border-y-2 border-ink py-2 text-sm">
+        <div className="kicker mt-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-1 border-y border-ink py-2 text-sm">
           <span className="truncate">{event?.name ?? "…"} edition</span>
           <span className="hidden md:inline">{today}</span>
           <span className="flex items-center gap-4">
@@ -142,7 +142,7 @@ export function BoardView() {
             <div className="py-16 text-center">
               <p className="hed mt-3 text-7xl lg:text-9xl">No hacks filed yet</p>
               <p className="mt-6 font-serif text-2xl italic text-muted">
-                Scan the code, paste your repo, and get roasted in front of everyone.
+                Scan the code to submit your repo.
               </p>
             </div>
           )}
@@ -155,14 +155,12 @@ export function BoardView() {
                   {winner?.id === lead.id
                     ? "Winner · market resolved"
                     : `Front runner · ${pct(prices.get(lead.id))} to win`}
-                  {mostCooked?.id === lead.id && " · most cooked"}
                 </p>
                 <h2 className="hed mt-2 max-w-[20ch] text-6xl lg:text-7xl 2xl:text-8xl">{headlineOf(lead)}</h2>
-                <div className="kicker mt-4 flex items-center gap-3 text-sm">
+                <div className="mt-4 flex items-center gap-3 text-lg">
                   <Avatar src={lead.avatar_url} size={32} />
-                  <span>
-                    {lead.repo_name} · filed by @{lead.submitted_by}
-                  </span>
+                  <span className="font-semibold">{shortName(lead.repo_name)}</span>
+                  <span className="text-muted">@{lead.submitted_by}</span>
                 </div>
                 <p className="dropcap mt-4 max-w-4xl font-serif text-2xl leading-snug 2xl:text-[1.7rem]">
                   {roastBody(lead.roast)}
@@ -190,29 +188,20 @@ export function BoardView() {
           {/* ── The rest of the field, in columns ── */}
           {rest.length > 0 && (
             <>
-              <div className="mt-8 flex items-center gap-4">
-                <span className="hed text-2xl">Also in this edition</span>
-                <span className="h-0.5 flex-1 bg-ink" />
-              </div>
-              <div className="mt-4 grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3">
+              <h2 className="hed mt-10 text-2xl">The field</h2>
+              <div className="mt-3 grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
                 {rest.map((hack, i) => (
                   <article
                     key={hack.id}
-                    className="flex flex-col border-ink/40 py-4 md:px-5 md:[&:nth-child(2n)]:border-l 2xl:[&:nth-child(2n)]:border-l-0 2xl:[&:not(:nth-child(3n+1))]:border-l"
+                    className="card flex flex-col p-4"
                   >
-                    <p className="kicker text-press">
-                      #{i + 2} · {pct(prices.get(hack.id))} to win
-                      {winner?.id === hack.id && " · winner"}
-                      {mostCooked?.id === hack.id && " · most cooked"}
+                    <p className="flex items-center gap-2">
+                      <span className="w-5 text-sm font-semibold text-muted">{i + 2}</span>
+                      <Avatar src={hack.avatar_url} size={24} />
+                      <span className="min-w-0 flex-1 truncate font-semibold">{shortName(hack.repo_name)}</span>
+                      {winner?.id === hack.id && <span className="bg-ink px-1.5 text-xs text-paper">Winner</span>}
                     </p>
-                    <h3 className="hed mt-1 text-4xl">{headlineOf(hack)}</h3>
-                    <p className="kicker mt-2 flex items-center gap-2 text-muted">
-                      <Avatar src={hack.avatar_url} size={22} />
-                      <span className="truncate">
-                        {shortName(hack.repo_name)} · @{hack.submitted_by}
-                      </span>
-                    </p>
-                    <p className="mt-2 line-clamp-4 font-serif text-lg leading-snug">{roastBody(hack.roast)}</p>
+                    <h3 className="mt-2 line-clamp-2 font-serif text-xl font-semibold leading-snug">{headlineOf(hack)}</h3>
                     <div className="mt-auto flex items-center gap-3 pt-3">
                       <CookedPill score={hack.cooked_score} />
                       <div>
@@ -242,45 +231,43 @@ export function BoardView() {
         </section>
 
         {/* ── Sidebar ── */}
-        <aside className="flex w-full flex-col gap-6 lg:w-80 lg:border-l-2 lg:border-ink lg:pl-8">
-          <div className="text-center">
-            <p className="hed text-3xl">Scan to trade</p>
-            <p className="font-serif italic text-muted">and get your own repo roasted</p>
+        <aside className="flex w-full flex-col gap-6 lg:w-80">
+          <div className="card p-4 text-center">
+            <p className="hed text-2xl">Scan to trade</p>
             {url && (
-              <div className="mx-auto mt-3 w-fit border-2 border-ink bg-paper p-2">
+              <div className="mx-auto mt-3 w-fit bg-paper p-2">
                 <QRCodeSVG value={url} size={200} bgColor="#efe9dc" fgColor="#141210" />
               </div>
             )}
-            <p className="kicker mt-2 break-all text-muted">{url.replace(/^https?:\/\//, "")}</p>
+            <p className="meta mt-2 break-all">{url.replace(/^https?:\/\//, "")}</p>
           </div>
 
           <div>
-            <h2 className="hed border-b-2 border-ink pb-1 text-3xl">The rich list</h2>
-            {leaders.length === 0 && <p className="mt-2 font-serif italic text-muted">Nobody has traded yet.</p>}
+            <h2 className="hed border-b border-ink pb-1 text-2xl">Leaderboard</h2>
+            {leaders.length === 0 && <p className="meta mt-2">No trades yet</p>}
             <table className="mt-1 w-full">
               <tbody>
                 {leaders.map((p, i) => (
-                  <tr key={p.user_login} className="border-b border-ink/30">
-                    <td className="hed w-7 py-2 text-xl text-muted">{i + 1}</td>
+                  <tr key={p.user_login} className="border-b border-ink/20">
+                    <td className="w-7 py-2 font-semibold tabular-nums text-muted">{i + 1}</td>
                     <td className="py-2">
                       <span className="flex items-center gap-2 font-semibold">
                         <Avatar src={p.avatar_url} size={26} />
                         <span className="truncate">@{p.user_login}</span>
                       </span>
                     </td>
-                    <td className="hed py-2 text-right text-xl tabular-nums">{p.worth.toFixed(1)}</td>
+                    <td className="py-2 text-right font-bold tabular-nums">{p.worth.toFixed(1)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-            <p className="kicker mt-2 text-muted">Cash + shares at today&apos;s prices</p>
           </div>
 
           {mostCooked && (
-            <div className="relative border-t-2 border-ink pt-2">
-              <h2 className="hed text-3xl">Most cooked</h2>
-              <p className="mt-1 pr-24 font-serif text-lg font-bold leading-tight">{headlineOf(mostCooked)}</p>
-              <p className="kicker mt-1 text-muted">{shortName(mostCooked.repo_name)}</p>
+            <div className="card relative p-4">
+              <h2 className="hed text-2xl">Most cooked</h2>
+              <p className="mt-1 pr-24 font-semibold">{shortName(mostCooked.repo_name)}</p>
+              <p className="meta pr-24">@{mostCooked.submitted_by}</p>
               <CookedStamp score={mostCooked.cooked_score} className="absolute right-1 top-4 text-4xl" />
             </div>
           )}

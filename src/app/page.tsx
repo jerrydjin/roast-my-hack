@@ -31,62 +31,53 @@ export default function Home() {
   return (
     <>
       <Nav>
-        <button onClick={openCreate} className="btn-ink hidden px-4 py-2 text-sm sm:block">
+        <button onClick={openCreate} className="btn-ink hidden px-4 py-1.5 text-sm sm:block">
           Start a market
         </button>
       </Nav>
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-20 sm:px-6">
-        <section className="grid gap-10 border-b-2 border-ink py-12 lg:grid-cols-[1fr_320px] lg:py-16">
+        <section className="grid items-end gap-10 border-b-2 border-ink py-12 lg:grid-cols-[1fr_300px] lg:py-16">
           <div>
             <h1 className="hed text-7xl sm:text-8xl lg:text-9xl">Who wins the hackathon?</h1>
-            <p className="dropcap mt-6 max-w-2xl font-serif text-xl leading-relaxed sm:text-2xl">
-              Every repo gets roasted by an AI senior engineer with no patience and a long memory for bad commit
-              messages, and its cooked score sets the opening odds. Then the whole room bets on whether the critic
-              got it right, live, splashed across the big screen.
+            <p className="mt-5 max-w-xl font-serif text-xl leading-snug sm:text-2xl">
+              An AI critic roasts every repo and sets the odds. The room bets against it.
             </p>
-            <button onClick={openCreate} className="btn-ink mt-8 px-7 py-3 text-2xl">
-              Start a market for your hackathon
+            <button onClick={openCreate} className="btn-ink mt-7 px-6 py-3">
+              Start a market
             </button>
           </div>
-          <aside className="box self-start p-5">
-            <p className="hed text-2xl">How it works</p>
-            <ol className="mt-3 space-y-3 font-serif text-lg leading-snug">
-              <li>
-                <b className="hed mr-2 text-press">1.</b>Start a market and put the board on the projector.
+          <ol className="space-y-2 text-sm">
+            {[
+              "Put the board on the projector",
+              "Hackers submit repos and get roasted",
+              "Everyone bets 100 coins",
+              "Judges pick; winning shares pay 1 coin",
+            ].map((step, i) => (
+              <li key={step} className="flex gap-3">
+                <span className="hed w-4 text-base text-press">{i + 1}</span>
+                {step}
               </li>
-              <li>
-                <b className="hed mr-2 text-press">2.</b>Hackers paste their repo and get roasted live. The cooked score sets their opening odds.
-              </li>
-              <li>
-                <b className="hed mr-2 text-press">3.</b>Everyone gets 100 coins to bet against the critic.
-              </li>
-              <li>
-                <b className="hed mr-2 text-press">4.</b>The judges pick. Winning shares pay one coin each.
-              </li>
-            </ol>
-          </aside>
+            ))}
+          </ol>
         </section>
 
-        <div className="mt-8 flex items-center gap-4">
-          <h2 className="hed text-3xl">Today&apos;s markets</h2>
-          <span className="h-0.5 flex-1 bg-ink" />
-        </div>
+        <h2 className="hed mt-10 text-3xl">Markets</h2>
 
         {events === null ? (
-          <div className="mt-4 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {[0, 1, 2].map((i) => (
-              <div key={i} className="h-56 animate-pulse bg-paper-dark" />
+              <div key={i} className="card h-48 animate-pulse" />
             ))}
           </div>
         ) : events.length === 0 ? (
-          <div className="py-16 text-center">
-            <p className="hed text-5xl">No markets yet</p>
-            <button onClick={openCreate} className="mt-4 font-serif text-xl italic text-press underline">
+          <div className="card mt-4 py-12 text-center">
+            <p className="hed text-3xl">No markets yet</p>
+            <button onClick={openCreate} className="btn-ink mt-4 px-5 py-2 text-sm">
               Start the first one
             </button>
           </div>
         ) : (
-          <div className="mt-2 grid sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {events.map((ev) => (
               <MarketCard key={ev.id} ev={ev} />
             ))}
@@ -104,35 +95,35 @@ function MarketCard({ ev }: { ev: EventSummary }) {
   return (
     <Link
       href={`/e/${ev.slug}`}
-      className="group flex flex-col border-b border-ink/40 py-5 sm:px-5 sm:[&:nth-child(2n)]:border-l lg:[&:nth-child(2n)]:border-l-0 lg:[&:not(:nth-child(3n+1))]:border-l"
+      className="card group flex min-h-48 flex-col p-4 transition hover:-translate-y-0.5 hover:shadow-[4px_4px_0_#141210]"
     >
-      <p className={`kicker ${ev.resolved_at ? "text-muted" : "text-press"}`}>
-        {ev.resolved_at ? "Final result" : "● Live market"} · by @{ev.created_by}
-      </p>
-      <h3 className="hed mt-1 text-4xl group-hover:text-press">Who wins {ev.name}?</h3>
-      <table className="mt-3 w-full text-sm">
-        <tbody>
-          {top.length === 0 && (
-            <tr>
-              <td className="font-serif italic text-muted">No hacks filed yet. Be the first to get roasted.</td>
-            </tr>
-          )}
-          {top.map((h) => (
-            <tr key={h.id} className="border-t border-ink/20">
-              <td className="py-1.5">
-                <span className="flex items-center gap-2 font-semibold">
-                  <Avatar src={h.avatar_url} size={20} />
-                  <span className="truncate">{shortName(h.repo_name)}</span>
-                  {ev.winner_id === h.id && <span className="kicker bg-ink px-1 text-paper">Won</span>}
-                </span>
-              </td>
-              <td className="hed py-1.5 text-right text-lg tabular-nums">{pct(prices.get(h.id))}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="kicker mt-auto pt-3 text-muted">
-        {coins(ev.volume)} coins traded · {ev.hacks.length} hacks · {ev.traders} traders
+      <div className="flex items-start gap-3">
+        <h3 className="hed line-clamp-2 flex-1 text-2xl">{ev.name}</h3>
+        {ev.resolved_at ? (
+          <span className="meta shrink-0">Resolved</span>
+        ) : (
+          <span className="flex shrink-0 items-center gap-1.5 text-xs font-bold text-press">
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-press" />
+            LIVE
+          </span>
+        )}
+      </div>
+      <ul className="mt-3 space-y-2 text-sm">
+        {top.length === 0 && <li className="meta">No hacks yet</li>}
+        {top.map((h) => (
+          <li key={h.id} className="flex items-center gap-2">
+            <Avatar src={h.avatar_url} size={20} />
+            <span className="min-w-0 flex-1 truncate">{shortName(h.repo_name)}</span>
+            {ev.winner_id === h.id && <span className="text-xs font-bold">Won</span>}
+            <span className="w-12 text-right font-bold tabular-nums">{pct(prices.get(h.id))}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="meta mt-auto flex justify-between pt-4 text-xs">
+        <span>
+          {coins(ev.volume)} vol · {ev.traders} traders
+        </span>
+        <span>{ev.hacks.length} hacks</span>
       </p>
     </Link>
   );
@@ -167,11 +158,9 @@ function CreateModal({ onClose }: { onClose: () => void }) {
         onClick={(e) => e.stopPropagation()}
         className="paper w-full max-w-md border-2 border-ink p-6 shadow-[8px_8px_0_#141210]"
       >
-        <h2 className="hed text-4xl">New hackathon market</h2>
-        <p className="mt-2 font-serif text-muted">
-          Everyone gets 100 coins to trade and up to 3 repos to submit. You pick the winner at the end.
-        </p>
-        <label className="kicker mt-6 block">Hackathon name</label>
+        <h2 className="hed text-3xl">New market</h2>
+        <p className="meta mt-1">100 coins each, 3 repos per person. You pick the winner.</p>
+        <label className="mt-6 block text-sm font-semibold">Hackathon name</label>
         <input
           autoFocus
           value={name}
@@ -179,7 +168,7 @@ function CreateModal({ onClose }: { onClose: () => void }) {
           placeholder="Supabase Builder Day SF"
           className="field mt-1 w-full py-2 font-serif text-xl placeholder:text-muted/60"
         />
-        <label className="kicker mt-5 block">Link</label>
+        <label className="mt-5 block text-sm font-semibold">Link</label>
         <div className="field mt-1 flex items-center py-2 focus-within:border-press">
           <span className="font-serif text-muted">/e/</span>
           <input
@@ -193,14 +182,14 @@ function CreateModal({ onClose }: { onClose: () => void }) {
         </div>
         {error && <p className="mt-3 font-semibold text-press">{error}</p>}
         <div className="mt-7 flex items-center justify-end gap-4">
-          <button type="button" onClick={onClose} className="kicker text-muted hover:text-ink">
+          <button type="button" onClick={onClose} className="meta hover:text-ink">
             Cancel
           </button>
           <button
             disabled={busy || name.trim().length < 3 || finalSlug.length < 3}
-            className="btn-ink px-5 py-2 text-lg"
+            className="btn-ink px-5 py-2"
           >
-            {busy ? "Going to press…" : "Create market"}
+            {busy ? "Creating…" : "Create market"}
           </button>
         </div>
       </form>

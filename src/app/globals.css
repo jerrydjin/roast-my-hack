@@ -47,13 +47,26 @@ body {
     letter-spacing: -0.005em;
   }
 
-  /* Small caps-ish labels: kicker, bylines, table heads */
+  /* Small all-caps label: section names only, never body metadata. */
   .kicker {
     font-family: var(--font-archivo);
     font-weight: 800;
     font-size: 0.75rem;
     text-transform: uppercase;
     letter-spacing: 0.08em;
+  }
+
+  /* Metadata and bylines: quiet, sentence case. */
+  .meta {
+    font-family: var(--font-archivo);
+    font-size: 0.875rem;
+    color: #6b6457;
+  }
+
+  /* Card: one hairline of ink around a unit of content. */
+  .card {
+    border: 1px solid var(--ink);
+    background: rgb(255 255 255 / 0.35);
   }
 
   /* Red drop cap on roast copy */
@@ -89,9 +102,8 @@ body {
   .btn-ink {
     background: var(--ink);
     color: var(--paper);
-    font-family: var(--font-anton);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
+    font-family: var(--font-archivo);
+    font-weight: 700;
     transition: background 0.12s;
   }
   .btn-ink:hover:not(:disabled) {
@@ -101,10 +113,9 @@ body {
     opacity: 0.4;
   }
   .btn-ghost {
-    border: 2px solid var(--ink);
-    font-family: var(--font-anton);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
+    border: 1px solid var(--ink);
+    font-family: var(--font-archivo);
+    font-weight: 600;
     transition: background 0.12s, color 0.12s;
   }
   .btn-ghost:hover {
