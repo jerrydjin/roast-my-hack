@@ -1,25 +1,40 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Nav } from "@/components/Nav";
 import { Avatar } from "@/components/Avatar";
 import { CookedPill, CookedStamp, CriticDelta, headlineOf, roastBody, shortName } from "@/components/Cooked";
 import { PriceChart } from "@/components/PriceChart";
-import { aiPrices, cents, coins, marketPrices, netWorth, pct, previewBuy, priceHistory, valuationPrices } from "@/lib/lmsr";
+import {
+  aiPrices,
+  cents,
+  coins,
+  marketPrices,
+  netWorth,
+  pct,
+  positionValue,
+  previewTrade,
+  priceHistory,
+  valuationPrices,
+} from "@/lib/lmsr";
 import {
   buy,
   joinEvent,
   loginOf,
   resetMarket,
   resolveMarket,
+  sell,
   signIn,
   useMarket,
   useRoom,
   useSession,
 } from "@/lib/useMarket";
-import type { Hack } from "@/lib/types";
+import type { Hack, Position, Side } from "@/lib/types";
+
+type Action = "buy" | "sell";
+const SIDE_LABEL: Record<Side, string> = { yes: "Yes", no: "No" };
 
 export const REACTIONS = ["🔥", "😂", "💀", "🚀", "👀"];
 
@@ -49,13 +64,24 @@ export function EventView() {
   );
   const history = useMemo(() => priceHistory(hacks, trades, b), [hacks, trades, b]);
   const critic = useMemo(() => aiPrices(hacks, b), [hacks, b]);
-  const volume = trades.reduce((s, t) => s + Number(t.cost), 0);
+  const volume = trades.reduce((s, t) => s + Math.abs(Number(t.cost)), 0);
+  const mine = positions.filter(
+    (p) => p.user_login === login && (Number(p.shares) > 1e-6 || Number(p.no_shares ?? 0) > 1e-6),
+  );
+  const trade = (id: string, s: Side, a: Action) => {
+    setSelectedId(id);
+    setSide(s);
+    setAction(a);
+  };
   const me = players.find((p) => p.user_login === login);
   const isCreator = !!login && login === event?.created_by;
   const closed = !!event?.resolved_at;
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [side, setSide] = useState<Side>("yes");
+  const [action, setAction] = useState<Action>("buy");
   const selected = hacks.find((h) => h.id === selectedId) ?? ranked[0] ?? null;
+  const myPos = selected ? mine.find((p) => p.hack_id === selected.id) : undefined;
   const [open, setOpen] = useState<string | null>(null);
   const [tab, setTab] = useState<"activity" | "holders">("activity");
 
@@ -163,7 +189,7 @@ export function EventView() {
                   closed={closed}
                   canResolve={isCreator && !closed}
                   onToggle={() => setOpen(open === h.id ? null : h.id)}
-                  onBuy={() => setSelectedId(h.id)}
+                  onBuy={(s) => trade(h.id, s, "buy")}
                 />
               ))}
               </div>
@@ -217,11 +243,17 @@ export function EventView() {
 
           <aside className="flex flex-col gap-6 lg:sticky lg:top-24 lg:h-fit">
             <TradePanel
+              // Remount on a new hack/side/action so the amount starts fresh (sells default to everything you hold).
+              key={`${selected?.id}-${side}-${action}`}
               hacks={hacks}
               selected={selected}
               price={selected ? prices.get(selected.id) ?? 0 : 0}
               b={b}
               balance={me ? Number(me.coins) : Number(event.starting_coins)}
+              held={{ yes: Number(myPos?.shares ?? 0), no: Number(myPos?.no_shares ?? 0) }}
+              side={side}
+              action={action}
+              onChange={(s, a) => selected && trade(selected.id, s, a)}
               signedIn={!!session}
               closed={closed}
             />
@@ -229,10 +261,11 @@ export function EventView() {
               <Portfolio
                 login={login!}
                 coinsLeft={me ? Number(me.coins) : Number(event.starting_coins)}
-                positions={positions.filter((p) => p.user_login === login && Number(p.shares) > 0)}
+                positions={mine}
                 hacks={hacks}
                 prices={prices}
                 valuation={valuationPrices(event, prices)}
+                onSell={closed ? undefined : (id, s) => trade(id, s, "sell")}
               />
             )}
             <div>
@@ -280,8 +313,20 @@ function OutcomeRow({
   closed: boolean;
   canResolve: boolean;
   onToggle: () => void;
-  onBuy: () => void;
+  onBuy: (side: Side) => void;
 }) {
+  const yesNo = (cls: string) =>
+    (["yes", "no"] as const).map((s) => (
+      <button
+        key={s}
+        onClick={() => onBuy(s)}
+        className={`btn-ghost whitespace-nowrap px-2 py-1.5 text-sm tabular-nums ${cls} ${
+          s === "yes" ? "border-up text-up hover:bg-up hover:text-white" : "border-press text-press hover:bg-press hover:text-white"
+        }`}
+      >
+        {SIDE_LABEL[s]} {cents(s === "yes" ? price : 1 - price)}
+      </button>
+    ));
   return (
     <div className={isSelected ? "bg-paper-dark/60" : ""}>
       <div className="flex cursor-pointer items-center gap-3 px-3 py-3 hover:bg-paper-dark/40" onClick={onToggle}>
@@ -301,7 +346,7 @@ function OutcomeRow({
           <span className="hed block text-2xl tabular-nums">{pct(price)}</span>
           <CriticDelta room={price} critic={criticPrice} />
         </div>
-        <div className="hidden w-36 justify-end gap-2 sm:flex" onClick={(e) => e.stopPropagation()}>
+        <div className="hidden shrink-0 justify-end gap-1.5 sm:flex" onClick={(e) => e.stopPropagation()}>
           {canResolve && (
             <button
               onClick={() =>
@@ -313,14 +358,7 @@ function OutcomeRow({
               Resolve
             </button>
           )}
-          {!closed && (
-            <button
-              onClick={onBuy}
-              className={isSelected ? "btn-ink bg-press px-3 py-1.5 text-sm" : "btn-ink px-3 py-1.5 text-sm"}
-            >
-              Buy {cents(price)}
-            </button>
-          )}
+          {!closed && yesNo("")}
         </div>
       </div>
       {isOpen && (
@@ -335,11 +373,7 @@ function OutcomeRow({
             >
               @{hack.submitted_by}/{shortName(hack.repo_name)} ↗
             </a>
-            {!closed && (
-              <button onClick={onBuy} className="btn-ink ml-4 px-3 py-1 sm:hidden">
-                Buy {cents(price)}
-              </button>
-            )}
+            {!closed && <div className="mt-3 flex gap-2 sm:hidden">{yesNo("")}</div>}
           </div>
           <CookedStamp score={hack.cooked_score} className="mr-2 mt-1 hidden shrink-0 text-4xl sm:inline-flex" />
         </div>
@@ -354,6 +388,10 @@ function TradePanel({
   price,
   b,
   balance,
+  held,
+  side,
+  action,
+  onChange,
   signedIn,
   closed,
 }: {
@@ -362,22 +400,42 @@ function TradePanel({
   price: number;
   b: number;
   balance: number;
+  held: { yes: number; no: number };
+  side: Side;
+  action: Action;
+  onChange: (side: Side, action: Action) => void;
   signedIn: boolean;
   closed: boolean;
 }) {
-  const [amount, setAmount] = useState("10");
+  const owned = held[side];
+  const [amount, setAmount] = useState(action === "buy" ? "10" : "");
+  // "Sell all" sells the exact holding rather than a rounded figure, so no dust is left.
+  const [all, setAll] = useState(action === "sell" && owned > 0);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ text: string; bad?: boolean } | null>(null);
-  const spend = Number(amount);
-  const preview = selected && spend > 0 ? previewBuy(hacks, selected.id, spend, b) : null;
+
+  const n = all ? owned : Number(amount);
+  const sidePrice = side === "yes" ? price : 1 - price;
+  const noBlocked = side === "no" && hacks.length < 2;
+  const over = action === "buy" ? n > balance + 1e-9 : n > owned + 1e-6;
+  const preview = selected && n > 0 && !noBlocked ? previewTrade(hacks, selected.id, side, action, n, b) : null;
 
   async function submit() {
     if (!selected) return;
     setBusy(true);
     setMsg(null);
     try {
-      const r = await buy(selected.id, spend);
-      setMsg({ text: `Bought ${Number(r.shares).toFixed(1)} shares. Now ${pct(Number(r.price))}.` });
+      if (action === "buy") {
+        const r = await buy(selected.id, n, side);
+        setMsg({ text: `Bought ${Number(r.shares).toFixed(1)} ${SIDE_LABEL[side]}. Now ${pct(Number(r.price))}.` });
+      } else {
+        const r = await sell(selected.id, n, side);
+        setMsg({
+          text: `Sold ${Number(r.sold).toFixed(1)} ${SIDE_LABEL[side]} for ${Number(r.proceeds).toFixed(2)}. Now ${pct(Number(r.price))}.`,
+        });
+        setAll(false);
+        setAmount("");
+      }
     } catch (e) {
       setMsg({ text: (e as Error).message, bad: true });
     } finally {
@@ -387,6 +445,20 @@ function TradePanel({
 
   if (!selected) return <div className="card meta p-4">Nothing to trade yet</div>;
 
+  const label = busy
+    ? action === "buy"
+      ? "Buying…"
+      : "Selling…"
+    : noBlocked
+      ? "No needs two hacks"
+      : action === "sell" && owned <= 1e-6
+        ? `No ${SIDE_LABEL[side]} shares to sell`
+        : over
+          ? action === "buy"
+            ? "Not enough coins"
+            : "Not enough shares"
+          : `${action === "buy" ? "Buy" : "Sell"} ${SIDE_LABEL[side]} · ${cents(sidePrice)}`;
+
   return (
     <div className="card p-4">
       <div className="flex items-center gap-3">
@@ -395,28 +467,93 @@ function TradePanel({
         <span className="hed text-2xl tabular-nums">{pct(price)}</span>
       </div>
 
+      <div className="mt-3 flex gap-5 border-b border-ink/30">
+        {(["buy", "sell"] as const).map((a) => (
+          <button
+            key={a}
+            onClick={() => onChange(side, a)}
+            className={`-mb-px border-b-2 pb-1 text-sm font-semibold ${
+              action === a ? "border-ink" : "border-transparent text-muted hover:text-ink"
+            }`}
+          >
+            {a === "buy" ? "Buy" : "Sell"}
+          </button>
+        ))}
+      </div>
+
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        {(["yes", "no"] as const).map((s) => (
+          <button
+            key={s}
+            onClick={() => onChange(s, action)}
+            className={`border py-2 text-sm font-semibold tabular-nums transition ${
+              side === s
+                ? s === "yes"
+                  ? "border-up bg-up text-white"
+                  : "border-press bg-press text-white"
+                : "border-ink/30 text-muted hover:border-ink hover:text-ink"
+            }`}
+          >
+            {SIDE_LABEL[s]} {cents(s === "yes" ? price : 1 - price)}
+          </button>
+        ))}
+      </div>
+
       <div className="mt-4 flex items-center justify-between text-sm">
-        <span className="font-semibold">Amount</span>
-        <span className="meta">Balance {balance.toFixed(2)}</span>
+        <span className="font-semibold">{action === "buy" ? "Amount" : "Shares"}</span>
+        <span className="meta">
+          {action === "buy" ? `Balance ${balance.toFixed(2)}` : `You hold ${owned.toFixed(2)} ${SIDE_LABEL[side]}`}
+        </span>
       </div>
       <div className="field mt-1 flex items-baseline gap-2 focus-within:border-press">
         <input
           inputMode="decimal"
-          value={amount}
-          onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ""))}
+          value={all ? owned.toFixed(2) : amount}
+          placeholder="0"
+          onChange={(e) => {
+            setAll(false);
+            setAmount(e.target.value.replace(/[^0-9.]/g, ""));
+          }}
           className="hed w-full bg-transparent py-1 text-right text-4xl outline-none"
         />
-        <span className="meta">coins</span>
+        <span className="meta">{action === "buy" ? "coins" : "shares"}</span>
       </div>
       <div className="mt-3 grid grid-cols-4 gap-2">
-        {[10, 25, 50].map((n) => (
-          <button key={n} onClick={() => setAmount(String(n))} className="btn-ghost py-1 text-sm">
-            {n}
-          </button>
-        ))}
-        <button onClick={() => setAmount(String(Math.floor(balance * 100) / 100))} className="btn-ghost py-1 text-sm">
-          Max
-        </button>
+        {action === "buy" ? (
+          <>
+            {[10, 25, 50].map((v) => (
+              <button key={v} onClick={() => setAmount(String(v))} className="btn-ghost py-1 text-sm">
+                {v}
+              </button>
+            ))}
+            <button onClick={() => setAmount(String(Math.floor(balance * 100) / 100))} className="btn-ghost py-1 text-sm">
+              Max
+            </button>
+          </>
+        ) : (
+          <>
+            {[0.25, 0.5].map((f) => (
+              <button
+                key={f}
+                disabled={owned <= 0}
+                onClick={() => {
+                  setAll(false);
+                  setAmount(String(Math.floor(owned * f * 100) / 100));
+                }}
+                className="btn-ghost py-1 text-sm disabled:opacity-40"
+              >
+                {f * 100}%
+              </button>
+            ))}
+            <button
+              disabled={owned <= 0}
+              onClick={() => setAll(true)}
+              className="btn-ghost col-span-2 py-1 text-sm disabled:opacity-40"
+            >
+              All
+            </button>
+          </>
+        )}
       </div>
 
       {preview && (
@@ -425,21 +562,29 @@ function TradePanel({
             <dt className="text-muted">Avg price</dt>
             <dd className="font-semibold tabular-nums">{cents(preview.avg)}</dd>
           </div>
+          {action === "buy" && (
+            <div className="flex justify-between">
+              <dt className="text-muted">Shares</dt>
+              <dd className="font-semibold tabular-nums">{preview.shares.toFixed(2)}</dd>
+            </div>
+          )}
           <div className="flex justify-between">
-            <dt className="text-muted">Shares</dt>
-            <dd className="font-semibold tabular-nums">{preview.shares.toFixed(2)}</dd>
-          </div>
-          <div className="flex justify-between">
-            <dt className="text-muted">New chance</dt>
+            <dt className="text-muted">Chance it wins</dt>
             <dd className="font-semibold tabular-nums">
               {pct(price)} → {pct(preview.after)}
             </dd>
           </div>
           <div className="flex items-baseline justify-between border-t border-ink/30 pt-2">
-            <dt className="font-semibold">To win</dt>
+            <dt className="font-semibold">{action === "buy" ? "To win" : "You get"}</dt>
             <dd className="hed text-2xl tabular-nums text-up">
-              {preview.shares.toFixed(2)}{" "}
-              <span className="text-sm">(+{Math.round((preview.shares / spend - 1) * 100)}%)</span>
+              {action === "buy" ? (
+                <>
+                  {preview.shares.toFixed(2)}{" "}
+                  <span className="text-sm">(+{Math.round((preview.shares / n - 1) * 100)}%)</span>
+                </>
+              ) : (
+                preview.coins.toFixed(2)
+              )}
             </dd>
           </div>
         </dl>
@@ -450,10 +595,10 @@ function TradePanel({
       ) : signedIn ? (
         <button
           onClick={submit}
-          disabled={busy || !(spend > 0) || spend > balance}
+          disabled={busy || !(n > 0) || over || noBlocked}
           className="btn-ink mt-4 w-full py-2.5"
         >
-          {busy ? "Buying…" : spend > balance ? "Not enough coins" : `Buy Yes · ${cents(price)}`}
+          {label}
         </button>
       ) : (
         <button onClick={() => signIn(window.location.pathname)} className="btn-ink mt-4 w-full py-2.5">
@@ -471,15 +616,23 @@ function Portfolio({
   hacks,
   prices,
   valuation,
+  onSell,
 }: {
   login: string;
   coinsLeft: number;
-  positions: { hack_id: string; shares: number | string }[];
+  positions: Position[];
   hacks: Hack[];
   prices: Map<string, number>;
   valuation: Map<string, number>;
+  onSell?: (hackId: string, side: Side) => void;
 }) {
-  const value = positions.reduce((s, p) => s + Number(p.shares) * (valuation.get(p.hack_id) ?? 0), 0);
+  const value = positions.reduce((s, p) => s + positionValue(p, valuation), 0);
+  // One line per side held: a hack can have both Yes and No.
+  const lines = positions.flatMap((p) =>
+    (["yes", "no"] as const)
+      .map((side) => ({ hackId: p.hack_id, side, shares: Number(side === "yes" ? p.shares : p.no_shares ?? 0) }))
+      .filter((l) => l.shares > 1e-6),
+  );
   return (
     <div className="card p-4">
       <div className="grid grid-cols-2 gap-4">
@@ -492,18 +645,27 @@ function Portfolio({
           <p className="hed text-2xl tabular-nums">{(coinsLeft + value).toFixed(2)}</p>
         </div>
       </div>
-      {positions.length > 0 && (
+      {lines.length > 0 && (
         <ul className="mt-3 space-y-2 border-t border-ink/30 pt-3 text-sm">
-          {positions.map((p) => {
-            const h = hacks.find((x) => x.id === p.hack_id);
-            const pr = prices.get(p.hack_id) ?? 0;
+          {lines.map((l) => {
+            const h = hacks.find((x) => x.id === l.hackId);
+            const yes = prices.get(l.hackId) ?? 0;
+            const pr = l.side === "yes" ? yes : 1 - yes;
             return (
-              <li key={p.hack_id} className="flex items-center gap-2">
-                <span className="min-w-0 flex-1 truncate font-semibold">{h ? shortName(h.repo_name) : "?"}</span>
-                <span className="tabular-nums text-muted">
-                  {Number(p.shares).toFixed(1)} @ {cents(pr)}
+              <li key={`${l.hackId}-${l.side}`} className="flex items-center gap-2">
+                <span className="min-w-0 flex-1 truncate font-semibold">
+                  {h ? shortName(h.repo_name) : "?"}{" "}
+                  <span className={l.side === "yes" ? "text-up" : "text-press"}>{SIDE_LABEL[l.side]}</span>
                 </span>
-                <span className="hed w-14 text-right text-lg tabular-nums">{(Number(p.shares) * pr).toFixed(1)}</span>
+                <span className="tabular-nums text-muted">
+                  {l.shares.toFixed(1)} @ {cents(pr)}
+                </span>
+                <span className="hed w-12 text-right text-lg tabular-nums">{(l.shares * pr).toFixed(1)}</span>
+                {onSell && (
+                  <button onClick={() => onSell(l.hackId, l.side)} className="btn-ghost px-2 py-0.5 text-xs">
+                    Sell
+                  </button>
+                )}
               </li>
             );
           })}
@@ -518,7 +680,15 @@ function Activity({
   hacks,
   players,
 }: {
-  trades: { id: string; user_login: string; hack_id: string; shares: number | string; cost: number | string; created_at: string }[];
+  trades: {
+    id: string;
+    user_login: string;
+    hack_id: string;
+    side?: Side;
+    shares: number | string;
+    cost: number | string;
+    created_at: string;
+  }[];
   hacks: Hack[];
   players: { user_login: string; avatar_url: string | null }[];
 }) {
@@ -529,14 +699,17 @@ function Activity({
       {recent.map((t) => {
         const h = hacks.find((x) => x.id === t.hack_id);
         const p = players.find((x) => x.user_login === t.user_login);
+        const sold = Number(t.shares) < 0;
+        const side = t.side ?? "yes";
         return (
           <li key={t.id} className="rise flex items-center gap-3 py-2.5 text-sm">
             <Avatar src={p?.avatar_url} size={22} />
             <span className="min-w-0 flex-1 truncate">
-              <b>@{t.user_login}</b> <span className="text-muted">bought</span>{" "}
-              <b>{h ? shortName(h.repo_name) : "?"}</b>
+              <b>@{t.user_login}</b> <span className="text-muted">{sold ? "sold" : "bought"}</span>{" "}
+              <b className={side === "yes" ? "text-up" : "text-press"}>{SIDE_LABEL[side]}</b>{" "}
+              <span className="text-muted">on</span> <b>{h ? shortName(h.repo_name) : "?"}</b>
             </span>
-            <span className="font-semibold tabular-nums">{Number(t.cost).toFixed(0)}</span>
+            <span className="font-semibold tabular-nums">{Math.abs(Number(t.cost)).toFixed(0)}</span>
             <span className="meta w-14 shrink-0 text-right text-xs">{ago(t.created_at)}</span>
           </li>
         );
@@ -551,7 +724,7 @@ function Holders({
   prices,
 }: {
   players: { user_login: string; avatar_url: string | null; coins: number | string }[];
-  positions: { user_login: string; hack_id: string; shares: number | string; event_id: string }[];
+  positions: Position[];
   prices: Map<string, number>;
 }) {
   const rows = players
@@ -585,6 +758,15 @@ function SubmitRepo({ eventId, signedIn, max, mine }: { eventId: string; signedI
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{ hack: Hack; cached: boolean } | null>(null);
+  const boxRef = useRef<HTMLElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  // Arriving from "Roast my hack" (/e/<slug>#roast): bring the box into view, ready to paste.
+  useEffect(() => {
+    if (window.location.hash !== "#roast") return;
+    boxRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    inputRef.current?.focus({ preventScroll: true });
+  }, []);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -614,7 +796,7 @@ function SubmitRepo({ eventId, signedIn, max, mine }: { eventId: string; signedI
   }
 
   return (
-    <section className="card mt-6 p-4">
+    <section ref={boxRef} id="roast" className="card mt-6 scroll-mt-24 p-4">
       <div className="flex items-baseline justify-between gap-4">
         <h2 className="hed text-2xl">Submit your hack</h2>
         {signedIn && <span className="meta">{Math.max(0, max - mine)} of {max} left</span>}
@@ -622,6 +804,7 @@ function SubmitRepo({ eventId, signedIn, max, mine }: { eventId: string; signedI
       {signedIn ? (
         <form onSubmit={submit} className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end">
           <input
+            ref={inputRef}
             value={repoUrl}
             onChange={(e) => setRepoUrl(e.target.value)}
             placeholder="github.com/you/your-hack"

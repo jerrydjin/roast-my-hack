@@ -58,7 +58,7 @@ export function BoardView() {
         .slice(0, 5),
     [players, positions, prices, event],
   );
-  const volume = trades.reduce((s, t) => s + Number(t.cost), 0);
+  const volume = trades.reduce((s, t) => s + Math.abs(Number(t.cost)), 0);
 
   // ── Full-screen reveal for roasts that land while the board is open ──
   const seen = useRef<Set<string> | null>(null);
@@ -281,10 +281,16 @@ export function BoardView() {
           <div className="ticker flex w-max gap-12 whitespace-nowrap py-3 pl-6 font-display text-xl uppercase tracking-wide">
             {[...tickerItems, ...tickerItems].map((t, i) => {
               const h = hacks.find((x) => x.id === t.hack_id);
+              const sold = Number(t.shares) < 0;
+              const side = t.side === "no" ? "No" : "Yes";
+              // Buying Yes or selling No pushes the hack's chance up.
+              const up = (side === "Yes") !== sold;
               return (
                 <span key={`${t.id}-${i}`}>
-                  @{t.user_login} buys {h ? shortName(h.repo_name) : "?"}{" "}
-                  <span className="text-[#8fd19e]">▲ {Number(t.cost).toFixed(0)} coins</span>
+                  @{t.user_login} {sold ? "sells" : "buys"} {side} on {h ? shortName(h.repo_name) : "?"}{" "}
+                  <span className={up ? "text-[#8fd19e]" : "text-[#ff8a80]"}>
+                    {up ? "▲" : "▼"} {Math.abs(Number(t.cost)).toFixed(0)} coins
+                  </span>
                 </span>
               );
             })}

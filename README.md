@@ -3,7 +3,7 @@
 Polymarket-style prediction markets for any hackathon. Create a market, and every repo submitted to it gets roasted by an AI senior engineer, whose cooked score sets that hack's opening odds. The room then trades on whether the critic got it right, live, with LMSR pricing that runs entirely in Postgres.
 
 - `/`: every market, showing its top outcomes, volume and traders. Anyone signed in can create one.
-- `/e/<slug>`: the market page. It has the price chart, outcome rows with % chance and a **Buy ¢** button, a trade panel (amount, avg price, shares, "to win"), a portfolio, activity, top traders, repo submission and emoji reactions.
+- `/e/<slug>`: the market page. It has the price chart, outcome rows with % chance and **Yes ¢ / No ¢** buttons, a Buy/Sell trade panel (amount, avg price, shares, "to win" or "you get"), a portfolio with one-click Sell, activity, top traders, repo submission and emoji reactions.
 - `/e/<slug>/board`: the big screen. It shows live cards sorted by win %, sparklines, 👑 Market Favourite and 🔥 Most Cooked, a full-screen takeover for each new roast, a 🏆 winner takeover, the richest traders, "N trading now" (Realtime Presence), emoji reactions sent from phones (Realtime Broadcast), a trade ticker, and a QR code linking to the market.
 
 Stack: Next.js 16 (App Router, TypeScript, Tailwind), Supabase (GitHub OAuth, Postgres, Realtime) and any OpenAI-compatible LLM.
@@ -68,16 +68,18 @@ To deploy, set the same env vars on your host and add its URL to the OAuth app a
 - **The critic sets the opening odds.** On insert, a trigger sets `opening_q = 0.15 · b · (5 − cooked_score)` and starts `q` there. A 2/10 opens about 2.5× likelier than an 8/10 (71% vs 29% head to head). Every page shows "critic X% · room ±Y", which is how far the crowd has moved from the AI. `reset_market` returns hacks to these opening odds.
 
 - `C(q) = b · ln Σ exp(q_i / b)`, `price_i = exp(q_i / b) / Σ exp(q_j / b)`
-- `buy(hack_id, spend)`:
+- Every hack has Yes and No shares. Yes pays 1 coin if it wins; No pays 1 coin if it doesn't. A No share on hack i is one share of every other hack, and since `C(q + x·1) = C(q) + x` it's stored as `q_i −= x`, at cost `x + C(q − x·e_i) − C(q)`.
+- `buy(hack_id, spend, side = 'yes')`:
   - Locks the event, its hacks and the buyer's wallet.
-  - Binary-searches the number of shares where `C(q + x·e_i) − C(q) = spend`.
-  - In one transaction: checks coins, deducts them, updates `q`, upserts the position and logs the trade. A log-sum-exp shift keeps large `q` stable.
-- `create_event`, `join_event` (makes the 100-coin wallet), `resolve` (creator only: pays 1 coin per winning share and closes the market) and `reset_market`.
+  - Binary-searches the number of shares whose cost equals `spend`.
+  - In one transaction: checks coins, deducts them, updates `q`, upserts the position (`shares` / `no_shares`) and logs the trade. A log-sum-exp shift keeps large `q` stable. No needs at least two hacks.
+- `sell(hack_id, shares, side = 'yes')`: the exact reverse of a buy at the current price. Sells are logged with negative shares and cost.
+- `create_event`, `join_event` (makes the 100-coin wallet), `resolve` (creator only: pays 1 coin per Yes share on the winner and per No share on every other hack, then closes the market) and `reset_market`.
 - Identity comes from `auth.identities` (written by GitHub), not from the user-editable `user_metadata`.
 - RLS: every table is readable by everyone, so boards work signed out. No client can write directly; all writes go through the RPCs above or the server route.
 - Realtime publishes `events`, `hacks`, `players`, `positions` and `trades`. Presence and Broadcast run on a `room:<event>` channel.
 
-The client rebuilds price history by replaying launches and trades (`src/lib/lmsr.ts`). It previews trades with the closed form `x = b·ln(1 + S·(e^{s/b} − 1)/e_i)`, which gives the same number as the server's binary search.
+The client rebuilds price history by replaying launches and trades (`src/lib/lmsr.ts`). It previews all four trades with closed forms (`previewTrade`), which give the same numbers as the server.
 
 ## Tests
 
@@ -92,5 +94,6 @@ This runs the migration twice in an in-memory Postgres (PGlite) with a stubbed `
 - that the critic's opening odds come from the cooked score, trades price correctly from them, and reset restores them
 - that prices sum to 1, and that each market's wallets and prices are kept separate
 - that bad trades are rejected and resolution pays only the winners
+- Buy No pricing, buy-then-sell round trips on Yes and No, partial sells, overselling, and payouts to No holders of losing hacks
 - that a closed market blocks trades and new submissions
 - reset, stability with large spends, and the realtime publication

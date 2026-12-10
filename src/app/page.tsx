@@ -1,13 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Nav } from "@/components/Nav";
 import { Avatar } from "@/components/Avatar";
 import { shortName } from "@/components/Cooked";
-import { marketPrices, pct, coins } from "@/lib/lmsr";
-import { createEvent, signIn, useEvents, useSession, type EventSummary } from "@/lib/useMarket";
+import { PriceChart } from "@/components/PriceChart";
+import { marketPrices, pct, coins, priceHistory } from "@/lib/lmsr";
+import { createEvent, signIn, useEvents, useMarket, useSession, type EventSummary } from "@/lib/useMarket";
 
 const slugify = (s: string) =>
   s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
@@ -28,6 +29,20 @@ export default function Home() {
 
   const openCreate = () => (session ? setCreating(true) : signIn("/?create=1"));
 
+  // The showpiece: the Supabase market while it's live, else the busiest open one.
+  const featured = useMemo(() => {
+    if (!events?.length) return null;
+    const open = events.filter((e) => !e.resolved_at);
+    const pool = open.length ? open : events;
+    return (
+      pool.find((e) => /supabase/i.test(e.name)) ??
+      [...pool].sort((a, b) => b.volume - a.volume || b.hacks.length - a.hacks.length)[0]
+    );
+  }, [events]);
+  const others = events?.filter((e) => e.id !== featured?.id) ?? null;
+  // "Roast my hack" drops you on the featured market's roast box, if it's still open.
+  const roastIn = featured && !featured.resolved_at ? featured : null;
+
   return (
     <>
       <Nav>
@@ -36,56 +51,101 @@ export default function Home() {
         </button>
       </Nav>
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-20 sm:px-6">
-        <section className="grid items-end gap-10 border-b-2 border-ink py-12 lg:grid-cols-[1fr_300px] lg:py-16">
+        <section className="grid items-center gap-10 py-10 lg:grid-cols-[1fr_minmax(0,600px)] lg:py-14">
           <div>
-            <h1 className="hed text-7xl sm:text-8xl lg:text-9xl">Who wins the hackathon?</h1>
+            <h1 className="hed text-7xl sm:text-8xl">Who wins the hackathon?</h1>
             <p className="mt-5 max-w-xl font-serif text-xl leading-snug sm:text-2xl">
               An AI critic roasts every repo and sets the odds. The room bets against it.
             </p>
-            <button onClick={openCreate} className="btn-ink mt-7 px-6 py-3">
-              Start a market
-            </button>
+            <div className="mt-7 flex flex-wrap items-center gap-x-5 gap-y-3">
+              {roastIn ? (
+                <Link href={`/e/${roastIn.slug}#roast`} className="btn-ink px-6 py-3">
+                  Roast my hack
+                </Link>
+              ) : events === null ? (
+                <span className="btn-ink px-6 py-3 opacity-40">Roast my hack</span>
+              ) : (
+                <button onClick={openCreate} className="btn-ink px-6 py-3">
+                  Start a market
+                </button>
+              )}
+              {roastIn && (
+                <button onClick={openCreate} className="meta underline underline-offset-4 hover:text-ink">
+                  or start a market for your hackathon
+                </button>
+              )}
+            </div>
           </div>
-          <ol className="space-y-2 text-sm">
-            {[
-              "Put the board on the projector",
-              "Hackers submit repos and get roasted",
-              "Everyone bets 100 coins",
-              "Judges pick; winning shares pay 1 coin",
-            ].map((step, i) => (
-              <li key={step} className="flex gap-3">
-                <span className="hed w-4 text-base text-press">{i + 1}</span>
-                {step}
-              </li>
-            ))}
-          </ol>
+          {events === null ? (
+            <div className="card h-96 animate-pulse" />
+          ) : featured ? (
+            <FeaturedMarket key={featured.id} ev={featured} />
+          ) : (
+            <div className="card py-16 text-center">
+              <p className="hed text-3xl">No markets yet</p>
+              <button onClick={openCreate} className="btn-ink mt-4 px-5 py-2 text-sm">
+                Start the first one
+              </button>
+            </div>
+          )}
         </section>
 
-        <h2 className="hed mt-10 text-3xl">Markets</h2>
-
-        {events === null ? (
-          <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {[0, 1, 2].map((i) => (
-              <div key={i} className="card h-48 animate-pulse" />
-            ))}
-          </div>
-        ) : events.length === 0 ? (
-          <div className="card mt-4 py-12 text-center">
-            <p className="hed text-3xl">No markets yet</p>
-            <button onClick={openCreate} className="btn-ink mt-4 px-5 py-2 text-sm">
-              Start the first one
-            </button>
-          </div>
-        ) : (
-          <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {events.map((ev) => (
-              <MarketCard key={ev.id} ev={ev} />
-            ))}
-          </div>
+        {!!others?.length && (
+          <>
+            <h2 className="hed mt-4 border-t border-ink/30 pt-8 text-3xl">More markets</h2>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {others.map((ev) => (
+                <MarketCard key={ev.id} ev={ev} />
+              ))}
+            </div>
+          </>
         )}
       </main>
       {creating && <CreateModal onClose={() => setCreating(false)} />}
     </>
+  );
+}
+
+function FeaturedMarket({ ev }: { ev: EventSummary }) {
+  const { hacks, trades } = useMarket(ev.slug);
+  const b = Number(ev.b);
+  const prices = marketPrices(ev, hacks);
+  const history = useMemo(() => priceHistory(hacks, trades, b), [hacks, trades, b]);
+  const top = [...hacks].sort((x, y) => (prices.get(y.id) ?? 0) - (prices.get(x.id) ?? 0)).slice(0, 4);
+  const winner = hacks.find((h) => h.id === ev.winner_id);
+
+  return (
+    <Link href={`/e/${ev.slug}`} className="card group block p-5 transition hover:shadow-[6px_6px_0_#141210]">
+      <div className="flex items-start gap-3">
+        <h2 className="hed flex-1 text-3xl group-hover:text-press">{ev.name}</h2>
+        {ev.resolved_at ? (
+          <span className="meta shrink-0">Resolved</span>
+        ) : (
+          <span className="flex shrink-0 items-center gap-1.5 pt-1.5 text-xs font-bold text-press">
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-press" />
+            LIVE
+          </span>
+        )}
+      </div>
+      <div className="mt-4">
+        {top.length ? (
+          <PriceChart
+            series={top.map((h) => ({ id: h.id, points: history.get(h.id) ?? [] }))}
+            labels={new Map(hacks.map((h) => [h.id, shortName(h.repo_name)]))}
+            height={200}
+          />
+        ) : (
+          <p className="meta flex h-48 items-center justify-center">No hacks yet</p>
+        )}
+      </div>
+      <div className="mt-3 flex items-center justify-between border-t border-ink/20 pt-3">
+        <span className="meta">
+          {winner ? `${shortName(winner.repo_name)} won · ` : ""}
+          {coins(ev.volume)} vol · {ev.traders} traders · {hacks.length} hacks
+        </span>
+        <span className="btn-ink px-4 py-1.5 text-sm group-hover:bg-press">Open market</span>
+      </div>
+    </Link>
   );
 }
 

@@ -1,5 +1,5 @@
 // Runs the migration in an in-memory Postgres (PGlite) with a stub of
-// Supabase's auth schema, then exercises events, caps, LMSR buy() and resolution.
+// Supabase's auth schema, then exercises events, caps, LMSR buy()/sell() on Yes and No, and resolution.
 // Usage: node scripts/test-sql.mjs
 import { PGlite } from "@electric-sql/pglite";
 import { readFileSync } from "node:fs";
@@ -155,6 +155,88 @@ await db.query(`select reset_market($1)`, [ev3.id]);
 const back = (await db.query(`select (q = opening_q) ok from hacks where event_id=$1`, [ev3.id])).rows;
 assert.ok(back.every((r) => r.ok), "reset returns to the AI's opening odds");
 console.log("ok  trades price correctly from the AI opening; reset restores it");
+
+// ── Buy No, Sell, and No payouts ──
+await as("alice");
+const ev4 = await one(`select * from create_event('Yes No', 'yes-no')`);
+const hk = (by) =>
+  db.query(
+    `insert into hacks (event_id, submitted_by, repo_url, repo_name, roast, cooked_score)
+     values ($1, $2, $3, $3, 'roast', 5) returning id`,
+    [ev4.id, by, `https://github.com/${by}/yn`],
+  ).then((r) => r.rows[0].id);
+const A = await hk("alice");
+const wallet = async (login, event = ev4.id) =>
+  (await one(`select coins::float8 from players where event_id=$1 and user_login=$2`, [event, login])).coins;
+const pos = async (login, hack) =>
+  (await one(`select shares::float8 y, no_shares::float8 n from positions where user_login=$1 and hack_id=$2`, [login, hack])) ?? { y: 0, n: 0 };
+
+await as("bob");
+await assert.rejects(db.query(`select * from buy($1, 10, 'no')`, [A]), /at least two hacks/);
+await assert.rejects(db.query(`select * from buy($1, 10, 'maybe')`, [A]), /side must be yes or no/);
+await as("alice");
+const Bk = await hk("bob");
+const Ck = await hk("carol");
+
+// Buy No: x shares cost x + C(q - x e_i) - C(q), and push i's price down.
+await as("bob");
+const n0 = await qs(ev4.id);
+const bn = await one(`select shares::float8, cost::float8, price::float8 from buy($1, 20, 'no')`, [A]);
+const n1 = await qs(ev4.id);
+assert.ok(Math.abs(bn.shares + C(n1) - C(n0) - 20) < 1e-6, "No cost == spend");
+assert.ok(bn.shares > 20, "No at under 1 coin buys more than 1 share per coin");
+assert.ok(price(n1, A) < price(n0, A) && Math.abs(bn.price - price(n1, A)) < 1e-9, "No lowers the Yes price");
+assert.ok(Math.abs((await pos("bob", A)).n - bn.shares) < 1e-9);
+console.log(`ok  buy No 20 → ${bn.shares.toFixed(2)} No shares, A ${(price(n0, A) * 100).toFixed(1)}% → ${(bn.price * 100).toFixed(1)}%`);
+
+// Round trips: selling everything you just bought gives back exactly what you paid.
+for (const side of ["yes", "no"]) {
+  await as("carol");
+  await db.query(`select join_event($1)`, [ev4.id]);
+  const w0 = await wallet("carol");
+  const q0 = await qs(ev4.id);
+  const b1 = await one(`select shares::float8 from buy($1, 25, $2)`, [Bk, side]);
+  const s1 = await one(`select sold::float8, proceeds::float8, coins::float8 from sell($1, $2, $3)`, [Bk, b1.shares, side]);
+  assert.ok(Math.abs(s1.proceeds - 25) < 1e-6, `${side} round trip proceeds`);
+  assert.ok(Math.abs(s1.coins - w0) < 1e-6, `${side} round trip wallet`);
+  const q1 = await qs(ev4.id);
+  assert.ok(q0.every((r, i) => Math.abs(r.q - q1[i].q) < 1e-6), `${side} round trip restores q`);
+  const p1 = await pos("carol", Bk);
+  assert.ok(Math.abs(side === "yes" ? p1.y : p1.n) < 1e-9);
+}
+console.log("ok  sell Yes and sell No: a buy-then-sell round trip returns the spend and the prices");
+
+// Partial sell pays the LMSR difference; can't oversell or sell what you don't hold.
+await as("carol");
+const cy = await one(`select shares::float8 from buy($1, 30)`, [Ck]);
+const s0 = await qs(ev4.id);
+const half = await one(`select proceeds::float8 from sell($1, $2)`, [Ck, cy.shares / 2]);
+const s2 = await qs(ev4.id);
+assert.ok(Math.abs(half.proceeds - (C(s0) - C(s2))) < 1e-6, "sell proceeds == C(before) - C(after)");
+await assert.rejects(db.query(`select * from sell($1, $2)`, [Ck, cy.shares]), /only hold/);
+await assert.rejects(db.query(`select * from sell($1, 1, 'no')`, [Ck]), /only hold/);
+await assert.rejects(db.query(`select * from sell($1, 0)`, [Ck]), /shares must be positive/);
+const tr = (await db.query(`select side, shares::float8, cost::float8 from trades where hack_id=$1 order by created_at`, [Ck])).rows;
+assert.ok(tr.at(-1).shares < 0 && tr.at(-1).cost < 0 && tr.at(-1).side === "yes", "sells log negative shares and cost");
+console.log(`ok  partial sell pays ${half.proceeds.toFixed(2)}, oversell rejected, sells logged negative`);
+
+// Resolution pays Yes on the winner and No on every loser.
+await as("carol");
+const cn = await one(`select shares::float8 from buy($1, 10, 'no')`, [Bk]); // carol: No on B (B will lose)
+await as("alice");
+const ay = await one(`select shares::float8 from buy($1, 10)`, [A]); // alice: Yes on A
+const pre = { alice: await wallet("alice"), bob: await wallet("bob"), carol: await wallet("carol") };
+const carolYesC = (await pos("carol", Ck)).y; // carol's leftover Yes on C loses
+const rz = await one(`select holders, paid::float8 from resolve($1)`, [A]);
+assert.ok(Math.abs((await wallet("alice")) - (pre.alice + ay.shares)) < 1e-9, "Yes on winner pays 1/share");
+assert.equal(await wallet("bob"), pre.bob, "No on the winner pays nothing");
+assert.ok(Math.abs((await wallet("carol")) - (pre.carol + cn.shares)) < 1e-9, "No on a loser pays 1/share");
+assert.ok(carolYesC > 0);
+assert.equal(rz.holders, 2);
+assert.ok(Math.abs(rz.paid - (ay.shares + cn.shares)) < 1e-9);
+await as("carol");
+await assert.rejects(db.query(`select * from sell($1, 1)`, [Ck]), /market is closed/);
+console.log(`ok  resolve pays Yes on the winner + No on losers (${rz.paid.toFixed(2)} to ${rz.holders}), no selling after`);
 
 // ── Stability ──
 await as("bob");

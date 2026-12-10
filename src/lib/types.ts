@@ -29,13 +29,16 @@ export type Hack = {
 };
 
 export type Player = { event_id: string; user_login: string; avatar_url: string | null; coins: Num };
-export type Position = { event_id: string; user_login: string; hack_id: string; shares: Num };
+export type Side = "yes" | "no";
+/** shares: Yes shares (pay 1 if the hack wins). no_shares: pay 1 if it doesn't. */
+export type Position = { event_id: string; user_login: string; hack_id: string; shares: Num; no_shares?: Num };
 export type Trade = {
   id: string;
   event_id: string;
   user_login: string;
   hack_id: string;
-  shares: Num;
-  cost: Num;
+  side?: Side; // missing on rows from before Yes/No → "yes"
+  shares: Num; // negative for sells
+  cost: Num; // coins paid; negative for sells (coins received)
   created_at: string;
 };

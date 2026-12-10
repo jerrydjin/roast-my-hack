@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { RealtimeChannel, Session } from "@supabase/supabase-js";
 import { supabaseBrowser } from "./supabase/client";
-import type { Hack, MarketEvent, Player, Position, Trade } from "./types";
+import type { Hack, MarketEvent, Player, Position, Side, Trade } from "./types";
 
 export type Market = {
   event: MarketEvent | null;
@@ -188,10 +188,16 @@ async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
   return data as T;
 }
 
-export const buy = (hackId: string, spend: number) =>
-  rpc<{ shares: number; cost: number; coins: number; price: number }[]>("buy", { hack_id: hackId, spend }).then(
+export const buy = (hackId: string, spend: number, side: Side = "yes") =>
+  rpc<{ shares: number; cost: number; coins: number; price: number }[]>("buy", { hack_id: hackId, spend, side }).then(
     (rows) => rows[0],
   );
+export const sell = (hackId: string, shares: number, side: Side = "yes") =>
+  rpc<{ sold: number; proceeds: number; coins: number; price: number }[]>("sell", {
+    hack_id: hackId,
+    shares,
+    side,
+  }).then((rows) => rows[0]);
 export const resolveMarket = (hackId: string) => rpc("resolve", { hack_id: hackId });
 export const resetMarket = (eventId: string) => rpc("reset_market", { event_id: eventId });
 export const joinEvent = (eventId: string) => rpc("join_event", { event_id: eventId });

@@ -94,6 +94,8 @@ create table if not exists public.positions (
   foreign key (event_id, user_login) references public.players (event_id, user_login) on delete cascade
 );
 create index if not exists positions_event_idx on public.positions (event_id);
+-- "No" shares on a hack: each pays 1 coin if that hack does NOT win.
+alter table public.positions add column if not exists no_shares numeric not null default 0;
 
 create table if not exists public.trades (
   id         uuid primary key default gen_random_uuid(),
@@ -106,6 +108,9 @@ create table if not exists public.trades (
   foreign key (event_id, user_login) references public.players (event_id, user_login) on delete cascade
 );
 create index if not exists trades_event_idx on public.trades (event_id, created_at);
+-- side: which share was traded. Sells are negative shares and negative cost (coins received).
+-- Effect on the hack's q: yes → +shares, no → −shares.
+alter table public.trades add column if not exists side text not null default 'yes' check (side in ('yes', 'no'));
 
 -- ───────────────────────── Guards ─────────────────────────
 -- Per-event submission cap (enforced here, not just in the API), no new
@@ -198,46 +203,45 @@ begin
 end;
 $$;
 
--- LMSR buy within the hack's event.
+-- LMSR trading within the hack's event.
 --   C(q)    = b * ln(sum_i exp(q_i / b))
 --   price_i = exp(q_i / b) / sum_j exp(q_j / b)
--- Spending s on outcome i buys x shares where C(q + x e_i) - C(q) = s,
--- found by binary search (C is monotonic in x).
-create or replace function public.buy(hack_id uuid, spend numeric)
-returns table (shares numeric, cost numeric, coins numeric, price numeric)
+--   D(dx)   = C(q + dx e_i) - C(q)
+-- Yes on i: x shares cost D(x).                       q_i += x
+-- No on i:  x shares = one share of every OTHER outcome. Since C(q + x·1) = C(q) + x,
+--           that costs x + D(-x).                      q_i -= x
+-- Selling is the exact reverse: yes pays back -D(-x), no pays back x - D(x).
+-- Buys binary-search x for the spend (cost is monotonic in x).
+
+drop function if exists public.buy(uuid, numeric);
+
+-- Shared preamble: auth, locks, wallet, and the LMSR terms for hack i.
+create or replace function public.trade_setup(
+  p_hack_id uuid, p_side text,
+  out v_login text, out v_event_id uuid, out v_b numeric, out v_coins numeric,
+  out v_q numeric, out v_m numeric, out v_others numeric, out v_base numeric, out v_n int
+)
 language plpgsql
 security definer
 set search_path = ''
 as $$
-#variable_conflict use_column
 declare
-  v_login  text := public.current_login();
-  v_event  public.events;
-  b        numeric;
-  v_coins  numeric;
-  v_q      numeric;
-  v_m      numeric;          -- max q / b (log-sum-exp shift)
-  v_others numeric;          -- sum_{j != i} exp(q_j/b - m)
-  v_base   numeric;          -- ln(sum_j exp(q_j/b - m))
-  lo numeric := 0;
-  hi numeric;
-  mid numeric;
-  c   numeric;
+  v_event public.events;
 begin
+  v_login := public.current_login();
   if v_login is null then
     raise exception 'not signed in with GitHub' using errcode = '28000';
   end if;
-  if spend is null or spend <= 0 then
-    raise exception 'spend must be positive' using errcode = '22023';
+  if p_side is null or p_side not in ('yes', 'no') then
+    raise exception 'side must be yes or no' using errcode = '22023';
   end if;
 
   select e.* into v_event from public.events e
   join public.hacks h on h.event_id = e.id
-  where h.id = buy.hack_id;
+  where h.id = p_hack_id;
   if not found then
     raise exception 'hack not found' using errcode = 'P0002';
   end if;
-  b := v_event.b;
 
   -- Lock order (shared with resolve/reset): event, its hacks, then players.
   perform 1 from public.events e where e.id = v_event.id for update;
@@ -246,56 +250,166 @@ begin
   end if;
   perform 1 from public.hacks h where h.event_id = v_event.id order by h.id for update;
 
+  select count(*)::int into v_n from public.hacks h where h.event_id = v_event.id;
+  if p_side = 'no' and v_n < 2 then
+    raise exception 'No needs at least two hacks in the market' using errcode = 'P0001';
+  end if;
+
   perform public.join_event(v_event.id);
   select p.coins into v_coins from public.players p
   where p.event_id = v_event.id and p.user_login = v_login for update;
-  if v_coins < spend then
-    raise exception 'not enough coins (have %, need %)', round(v_coins, 2), spend
+
+  select h.q into v_q from public.hacks h where h.id = p_hack_id;
+  select max(h.q) / v_event.b into v_m from public.hacks h where h.event_id = v_event.id;
+  select coalesce(sum(exp(h.q / v_event.b - v_m)), 0) into v_others
+  from public.hacks h where h.event_id = v_event.id and h.id <> p_hack_id;
+  v_base := ln(v_others + exp(v_q / v_event.b - v_m));
+  v_event_id := v_event.id;
+  v_b := v_event.b;
+end;
+$$;
+revoke all on function public.trade_setup(uuid, text) from public, anon, authenticated;
+
+-- Price of hack i's Yes after a trade.
+create or replace function public.yes_price(p_event_id uuid, p_hack_id uuid, b numeric)
+returns numeric
+language sql
+stable
+set search_path = ''
+as $$
+  select exp(h.q / b - mx.m) / s.total
+  from public.hacks h,
+       (select max(x.q) / b as m from public.hacks x where x.event_id = p_event_id) mx,
+       lateral (select sum(exp(y.q / b - mx.m)) as total
+                from public.hacks y where y.event_id = p_event_id) s
+  where h.id = p_hack_id;
+$$;
+
+-- Spend coins on Yes or No shares of a hack. price is the hack's Yes price afterwards.
+create or replace function public.buy(hack_id uuid, spend numeric, side text default 'yes')
+returns table (shares numeric, cost numeric, coins numeric, price numeric)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+#variable_conflict use_column
+declare
+  t   record;
+  b   numeric;
+  sgn numeric;               -- +1 yes, -1 no: direction q_i moves
+  lo  numeric := 0;
+  hi  numeric;
+  mid numeric;
+  c   numeric;
+begin
+  if spend is null or spend <= 0 then
+    raise exception 'spend must be positive' using errcode = '22023';
+  end if;
+  select * into t from public.trade_setup(buy.hack_id, buy.side);
+  b := t.v_b;
+  if t.v_coins < spend then
+    raise exception 'not enough coins (have %, need %)', round(t.v_coins, 2), spend
       using errcode = 'P0001';
   end if;
+  sgn := case when buy.side = 'yes' then 1 else -1 end;
 
-  select h.q into v_q from public.hacks h where h.id = buy.hack_id;
-  select max(h.q) / b into v_m from public.hacks h where h.event_id = v_event.id;
-  select coalesce(sum(exp(h.q / b - v_m)), 0) into v_others
-  from public.hacks h where h.event_id = v_event.id and h.id <> buy.hack_id;
-  v_base := ln(v_others + exp(v_q / b - v_m));
-
-  -- cost(x) = b * (ln(others + exp((q_i + x)/b - m)) - base); this hi always costs > spend.
-  hi := spend + b * ln(1 + v_others / exp(v_q / b - v_m)) + 1;
-  for i in 1..200 loop
+  -- cost(x): yes D(x), no x + D(-x). Both increase in x; this hi always costs more than spend
+  -- (yes: closed form + 1; no: cost(x) >= x·(1 - p_i)).
+  if buy.side = 'yes' then
+    hi := spend + b * ln(1 + t.v_others / exp(t.v_q / b - t.v_m)) + 1;
+  else
+    hi := spend * (1 + exp(t.v_q / b - t.v_m) / t.v_others) + 1;
+  end if;
+  for i in 1..300 loop
     mid := (lo + hi) / 2;
-    c := b * (ln(v_others + exp((v_q + mid) / b - v_m)) - v_base);
+    c := b * (ln(t.v_others + exp((t.v_q + sgn * mid) / b - t.v_m)) - t.v_base)
+         + case when buy.side = 'no' then mid else 0 end;
     if c > spend then hi := mid; else lo := mid; end if;
     exit when hi - lo < 1e-9;
   end loop;
   shares := lo;
   cost := spend;
 
-  update public.hacks h set q = h.q + shares where h.id = buy.hack_id;
+  update public.hacks h set q = h.q + sgn * shares where h.id = buy.hack_id;
   update public.players p set coins = p.coins - spend
-  where p.event_id = v_event.id and p.user_login = v_login
+  where p.event_id = t.v_event_id and p.user_login = t.v_login
   returning p.coins into coins;
 
-  insert into public.positions (event_id, user_login, hack_id, shares)
-  values (v_event.id, v_login, buy.hack_id, shares)
+  insert into public.positions (event_id, user_login, hack_id, shares, no_shares)
+  values (t.v_event_id, t.v_login, buy.hack_id,
+          case when buy.side = 'yes' then shares else 0 end,
+          case when buy.side = 'no' then shares else 0 end)
   on conflict (user_login, hack_id)
-  do update set shares = public.positions.shares + excluded.shares;
+  do update set shares = public.positions.shares + excluded.shares,
+                no_shares = public.positions.no_shares + excluded.no_shares;
 
-  insert into public.trades (event_id, user_login, hack_id, shares, cost)
-  values (v_event.id, v_login, buy.hack_id, shares, spend);
+  insert into public.trades (event_id, user_login, hack_id, side, shares, cost)
+  values (t.v_event_id, t.v_login, buy.hack_id, buy.side, shares, spend);
 
-  select exp(h.q / b - mx.m) / s.total into price
-  from public.hacks h,
-       (select max(x.q) / b as m from public.hacks x where x.event_id = v_event.id) mx,
-       lateral (select sum(exp(y.q / b - mx.m)) as total
-                from public.hacks y where y.event_id = v_event.id) s
-  where h.id = buy.hack_id;
-
+  price := public.yes_price(t.v_event_id, buy.hack_id, b);
   return next;
 end;
 $$;
 
--- Event creator picks the winner: 1 coin per winning share, market closes.
+-- Sell Yes or No shares of a hack back to the market at the current LMSR price.
+create or replace function public.sell(hack_id uuid, shares numeric, side text default 'yes')
+returns table (sold numeric, proceeds numeric, coins numeric, price numeric)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+#variable_conflict use_column
+declare
+  t    record;
+  b    numeric;
+  held numeric;
+  x    numeric;
+begin
+  if sell.shares is null or sell.shares <= 0 then
+    raise exception 'shares must be positive' using errcode = '22023';
+  end if;
+  select * into t from public.trade_setup(sell.hack_id, sell.side);
+  b := t.v_b;
+
+  select case when sell.side = 'yes' then pos.shares else pos.no_shares end into held
+  from public.positions pos
+  where pos.user_login = t.v_login and pos.hack_id = sell.hack_id
+  for update;
+  held := coalesce(held, 0);
+  -- Allow tiny float slack so "sell all" always works.
+  if sell.shares > held + 1e-6 then
+    raise exception 'you only hold % % shares', round(held, 2), sell.side using errcode = 'P0001';
+  end if;
+  x := least(sell.shares, held);
+
+  if sell.side = 'yes' then
+    proceeds := -b * (ln(t.v_others + exp((t.v_q - x) / b - t.v_m)) - t.v_base);
+    update public.hacks h set q = h.q - x where h.id = sell.hack_id;
+    update public.positions pos set shares = pos.shares - x
+    where pos.user_login = t.v_login and pos.hack_id = sell.hack_id;
+  else
+    proceeds := x - b * (ln(t.v_others + exp((t.v_q + x) / b - t.v_m)) - t.v_base);
+    update public.hacks h set q = h.q + x where h.id = sell.hack_id;
+    update public.positions pos set no_shares = pos.no_shares - x
+    where pos.user_login = t.v_login and pos.hack_id = sell.hack_id;
+  end if;
+  proceeds := greatest(proceeds, 0);
+  sold := x;
+
+  update public.players p set coins = p.coins + proceeds
+  where p.event_id = t.v_event_id and p.user_login = t.v_login
+  returning p.coins into coins;
+
+  insert into public.trades (event_id, user_login, hack_id, side, shares, cost)
+  values (t.v_event_id, t.v_login, sell.hack_id, sell.side, -x, -proceeds);
+
+  price := public.yes_price(t.v_event_id, sell.hack_id, b);
+  return next;
+end;
+$$;
+
+-- Event creator picks the winner, market closes. Pays 1 coin per Yes share on the
+-- winner and per No share on every other hack.
 create or replace function public.resolve(hack_id uuid)
 returns table (winner text, holders int, paid numeric)
 language plpgsql
@@ -324,22 +438,30 @@ begin
   perform 1 from public.hacks h where h.event_id = v_event.id order by h.id for update;
 
   update public.players p
-  set coins = p.coins + pos.shares
-  from public.positions pos
-  where pos.event_id = v_event.id
-    and pos.user_login = p.user_login
-    and p.event_id = v_event.id
-    and pos.hack_id = resolve.hack_id
-    and pos.shares > 0;
+  set coins = p.coins + pay.total
+  from (
+    select pos.user_login,
+           sum(case when pos.hack_id = resolve.hack_id then pos.shares else pos.no_shares end) as total
+    from public.positions pos
+    where pos.event_id = v_event.id
+    group by pos.user_login
+  ) pay
+  where p.event_id = v_event.id
+    and p.user_login = pay.user_login
+    and pay.total > 0;
 
   update public.events e set winner_id = resolve.hack_id, resolved_at = now()
   where e.id = v_event.id;
 
   select h.repo_name into v_name from public.hacks h where h.id = resolve.hack_id;
-  select v_name, count(*)::int, coalesce(sum(pos.shares), 0)
+  select v_name,
+         count(distinct pos.user_login) filter (
+           where (pos.hack_id = resolve.hack_id and pos.shares > 0)
+              or (pos.hack_id <> resolve.hack_id and pos.no_shares > 0))::int,
+         coalesce(sum(case when pos.hack_id = resolve.hack_id then pos.shares else pos.no_shares end), 0)
   into winner, holders, paid
   from public.positions pos
-  where pos.hack_id = resolve.hack_id and pos.shares > 0;
+  where pos.event_id = v_event.id;
   return next;
 end;
 $$;
@@ -394,14 +516,16 @@ revoke all on function public.current_login()             from public, anon;
 revoke all on function public.current_avatar()            from public, anon;
 revoke all on function public.create_event(text, text)    from public, anon;
 revoke all on function public.join_event(uuid)            from public, anon;
-revoke all on function public.buy(uuid, numeric)          from public, anon;
+revoke all on function public.buy(uuid, numeric, text)    from public, anon;
+revoke all on function public.sell(uuid, numeric, text)   from public, anon;
 revoke all on function public.resolve(uuid)               from public, anon;
 revoke all on function public.reset_market(uuid)          from public, anon;
 grant execute on function public.current_login()          to authenticated;
 grant execute on function public.current_avatar()         to authenticated;
 grant execute on function public.create_event(text, text) to authenticated;
 grant execute on function public.join_event(uuid)         to authenticated;
-grant execute on function public.buy(uuid, numeric)       to authenticated;
+grant execute on function public.buy(uuid, numeric, text)  to authenticated;
+grant execute on function public.sell(uuid, numeric, text) to authenticated;
 grant execute on function public.resolve(uuid)            to authenticated;
 grant execute on function public.reset_market(uuid)       to authenticated;
 
