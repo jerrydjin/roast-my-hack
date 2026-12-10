@@ -1,4 +1,6 @@
-# 🔥 Roast My Hack
+# 🔥 Cooked
+
+*The AI says you're cooked. The room decides.*
 
 Polymarket-style prediction markets for any hackathon. Create a market, and every repo submitted to it gets roasted by an AI senior engineer, whose cooked score sets that hack's opening odds. The room then trades on whether the critic got it right, live, with LMSR pricing that runs entirely in Postgres.
 

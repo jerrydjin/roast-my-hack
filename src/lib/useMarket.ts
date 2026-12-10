@@ -24,6 +24,7 @@ export function useMarket(slug: string): Market {
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let channel: RealtimeChannel | undefined;
+    let onRefresh: (() => void) | undefined;
 
     (async () => {
       const { data: event } = await supabase.from("events").select("*").eq("slug", slug).maybeSingle();
@@ -54,6 +55,9 @@ export function useMarket(slug: string): Market {
       };
 
       await fetchAll();
+      // Your own trades refresh at once; Realtime covers everyone else's (and can lag).
+      onRefresh = schedule;
+      window.addEventListener(REFRESH, onRefresh);
       const filter = `event_id=eq.${event.id}`;
       channel = supabase
         .channel(`market:${event.id}`)
@@ -68,6 +72,7 @@ export function useMarket(slug: string): Market {
     return () => {
       live = false;
       clearTimeout(timer);
+      if (onRefresh) window.removeEventListener(REFRESH, onRefresh);
       if (channel) supabase.removeChannel(channel);
     };
   }, [slug]);
@@ -182,9 +187,12 @@ export function useRoom(eventId: string | undefined, login: string | undefined, 
   return { online, reactions, react };
 }
 
+const REFRESH = "market:refresh";
+
 async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabaseBrowser().rpc(fn, args);
   if (error) throw new Error(error.message);
+  window.dispatchEvent(new Event(REFRESH));
   return data as T;
 }
 

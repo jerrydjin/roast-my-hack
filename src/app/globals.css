@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* The Daily Roast: newsprint, ink, and one red. */
+/* Cooked: newsprint, ink, and one red. */
 :root {
   --paper: #efe9dc;
   --ink: #141210;
@@ -17,7 +17,6 @@
   --font-sans: var(--font-archivo);
   --font-serif: var(--font-source-serif);
   --font-display: var(--font-anton);
-  --font-blackletter: var(--font-unifraktur);
 }
 
 body {

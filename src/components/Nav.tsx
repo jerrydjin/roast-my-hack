@@ -7,8 +7,9 @@ import { Avatar } from "./Avatar";
 
 export function Logo({ className = "text-3xl" }: { className?: string }) {
   return (
-    <Link href="/" className={`font-blackletter leading-none ${className}`} title="Roast My Hack">
-      The Daily Roast
+    <Link href="/" className={`hed flex items-center gap-1.5 hover:text-press ${className}`} title="Cooked">
+      <span className="h-2.5 w-2.5 rounded-full bg-press" />
+      Cooked
     </Link>
   );
 }

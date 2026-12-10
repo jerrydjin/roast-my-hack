@@ -1,4 +1,4 @@
--- Roast My Hack: prediction markets for any hackathon.
+-- Cooked: prediction markets for any hackathon.
 -- Run once in the Supabase SQL editor (safe to re-run; it never drops data).
 --
 -- Each event (hackathon) is its own LMSR market:

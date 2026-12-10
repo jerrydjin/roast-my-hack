@@ -117,7 +117,7 @@ export function BoardView() {
     <main className="relative flex min-h-screen flex-col overflow-x-clip pb-20">
       {/* ── Masthead ── */}
       <header className="px-6 pt-6 lg:px-10">
-        <h1 className="text-center font-blackletter text-6xl leading-none lg:text-7xl">The Daily Roast</h1>
+        <h1 className="hed text-center text-6xl lg:text-7xl">Cooked</h1>
         <p className="mt-2 text-center font-serif text-xl italic lg:text-2xl">The critic roasts and sets the odds. The room bets against it.</p>
         <div className="kicker mt-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-1 border-y border-ink py-2 text-sm">
           <span className="truncate">{event?.name ?? "…"} edition</span>
